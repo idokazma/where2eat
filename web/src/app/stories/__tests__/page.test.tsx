@@ -11,8 +11,9 @@ jest.mock("@/lib/stories", () => {
   return { ...actual, buildStories: jest.fn(actual.buildStories) };
 });
 const mockBack = jest.fn();
+const mockReplace = jest.fn((url: string) => window.history.replaceState({}, "", url));
 jest.mock("next/navigation", () => ({
-  useRouter: () => ({ back: mockBack, push: jest.fn() }),
+  useRouter: () => ({ back: mockBack, push: jest.fn(), replace: mockReplace }),
   useSearchParams: () => new URLSearchParams(window.location.search),
 }));
 const mockLocate = jest.fn();
@@ -1282,5 +1283,72 @@ describe("one episode from a home page circle", () => {
     await screen.findAllByRole("article");
     fireEvent.click(screen.getByRole("link", { name: "יציאה" }));
     expect(mockBack).toHaveBeenCalledTimes(1);
+  });
+});
+
+describe("episode stories, Instagram-style", () => {
+  const row = (id: string, name: string, video: string, title: string, published: string, seconds: number) => ({
+    id, name_hebrew: name, image_url: photo(id), published_at: published, location: { city: "חיפה", lat: 32.8, lng: 34.98 },
+    episode_info: { video_id: video, channel_name: "מקור", title, published_at: published }, mention_timestamp_seconds: seconds,
+  });
+  // Circles are newest first: vidNEW, then vidOLD.
+  const rows = [
+    row("a", "ראשונה", "vidNEW", "חדש", "2026-11-20", 60),
+    row("b", "שנייה", "vidNEW", "חדש", "2026-11-20", 900),
+    row("c", "ישנה", "vidOLD", "ישן", "2026-11-01", 30),
+  ];
+  const slots = () => [...document.querySelectorAll<HTMLElement>(".stories-slot")];
+  const bars = (article: HTMLElement) =>
+    [...article.querySelectorAll(".stories-dots i")].map((d) =>
+      d.classList.contains("run") ? "run" : d.classList.contains("on") ? "on" : d.classList.contains("seen") ? "seen" : "");
+  const show = (index: number) => {
+    const slot = slots()[index];
+    act(() => observers.filter((o) => o.targets.includes(slot)).pop()!.fire(slot));
+  };
+  const open = async (episode: string) => {
+    window.history.replaceState({}, "", `/stories?episode=${episode}`);
+    global.fetch = jest.fn(() => Promise.resolve({ ok: true, json: async () => ({ restaurants: rows }) })) as jest.Mock;
+    render(<FavoritesProvider><StoriesPage /></FavoritesProvider>);
+    return screen.findAllByRole("article");
+  };
+  beforeEach(() => { jest.useFakeTimers(); mockReplace.mockClear(); });
+  afterEach(() => { jest.useRealTimers(); window.history.replaceState({}, "", "/"); });
+
+  it("shows one progress segment per place of the episode: the current one runs", async () => {
+    const [first] = await open("vidNEW");
+    expect(bars(first)).toEqual(["run", ""]);
+    show(1);
+    const second = screen.getAllByRole("article")[1];
+    expect(bars(second)).toEqual(["seen", "run"]);
+  });
+
+  it("moves to the next place of the episode on its own", async () => {
+    await open("vidNEW");
+    (Element.prototype.scrollIntoView as jest.Mock).mockClear();
+    act(() => jest.advanceTimersByTime(10_100));
+    const jumps = (Element.prototype.scrollIntoView as jest.Mock).mock.contexts;
+    expect(jumps).toContain(slots()[1]);
+  });
+
+  it("after the episode's last place, goes on to the next episode", async () => {
+    await open("vidNEW");
+    show(1);
+    act(() => jest.advanceTimersByTime(10_100));
+    expect(mockReplace).toHaveBeenCalledWith("/stories?episode=vidOLD");
+  });
+
+  it("a tap past the last photo of the episode's last place goes to the next episode", async () => {
+    await open("vidNEW");
+    show(1);
+    const last = screen.getAllByRole("article")[1];
+    const frames = within(last).getAllByRole("group");
+    fireEvent.click(within(frames[frames.length - 1]).getByRole("button", { name: "התמונה הבאה" }));
+    expect(mockReplace).toHaveBeenCalledWith("/stories?episode=vidOLD");
+  });
+
+  it("after the last episode, returns to the home page", async () => {
+    await open("vidOLD");
+    act(() => jest.advanceTimersByTime(10_100));
+    expect(mockReplace).toHaveBeenCalledWith("/");
   });
 });
