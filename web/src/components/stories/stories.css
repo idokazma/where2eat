@@ -180,6 +180,35 @@
   scrollbar-width: none;
   outline: none;
 }
+/* Episode stories: places change in place (no up-and-down scrolling); a sideways swipe
+   moves between episodes, and the new one slides in from that side. */
+.stories-feed.episode {
+  overflow-y: hidden;
+  touch-action: none;
+}
+.stories-feed.episode .stories-frames {
+  touch-action: none;
+}
+.stories-feed.enter-next {
+  animation: stories-enter-next 280ms ease-out;
+}
+.stories-feed.enter-prev {
+  animation: stories-enter-prev 280ms ease-out;
+}
+@keyframes stories-enter-next {
+  from { transform: translateX(-100%); }
+  to { transform: none; }
+}
+@keyframes stories-enter-prev {
+  from { transform: translateX(100%); }
+  to { transform: none; }
+}
+@media (prefers-reduced-motion: reduce) {
+  .stories-feed.enter-next,
+  .stories-feed.enter-prev {
+    animation: none;
+  }
+}
 .stories-feed::-webkit-scrollbar,
 .stories-frames::-webkit-scrollbar {
   display: none;
