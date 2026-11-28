@@ -396,20 +396,41 @@ export function StoriesView({
     () => (episodeId && restaurants ? buildEpisodeCircles(restaurants).map((c) => c.videoId) : []),
     [episodeId, restaurants],
   );
+  // Which side the episode that opens next slides in from (Hebrew: the next one is on the left).
+  const [enterFrom, setEnterFrom] = useState<"next" | "prev" | null>(null);
+  const openEpisode = (videoId: string, from: "next" | "prev") => {
+    markEpisodeSeen(typeof window === "undefined" ? null : window.localStorage, videoId);
+    setEnterFrom(from);
+    router.replace(`/stories?episode=${encodeURIComponent(videoId)}`);
+  };
   const goNextEpisode = () => {
     const next = episodeOrder[episodeOrder.indexOf(episodeId ?? "") + 1];
-    if (!next) {
-      router.replace("/");
-      return;
-    }
-    markEpisodeSeen(typeof window === "undefined" ? null : window.localStorage, next);
-    router.replace(`/stories?episode=${encodeURIComponent(next)}`);
+    if (next) openEpisode(next, "next");
+    else router.replace("/");
+  };
+  const goPrevEpisode = () => {
+    const at = episodeOrder.indexOf(episodeId ?? "");
+    if (at > 0) openEpisode(episodeOrder[at - 1], "prev");
   };
   // Kept in a ref so the place timer does not restart when the router object changes.
   const nextEpisodeRef = useRef(goNextEpisode);
   useEffect(() => {
     nextEpisodeRef.current = goNextEpisode;
   });
+  // A sideways swipe moves between episodes, like moving between people on Instagram:
+  // toward the right is the next episode (right-to-left), toward the left the previous one.
+  const swipeStart = useRef<{ x: number; y: number } | null>(null);
+  const SWIPE_MIN_PX = 60;
+  const onSwipeEnd = (x: number, y: number) => {
+    const start = swipeStart.current;
+    swipeStart.current = null;
+    if (!episodeId || !start) return;
+    const dx = x - start.x;
+    const dy = y - start.y;
+    if (Math.abs(dx) < SWIPE_MIN_PX || Math.abs(dx) < 1.5 * Math.abs(dy)) return;
+    if (dx > 0) goNextEpisode();
+    else goPrevEpisode();
+  };
 
   const goStory = useCallback(
     (delta: number) => {
@@ -418,7 +439,8 @@ export function StoriesView({
         return;
       }
       const next = Math.max(0, Math.min(items.length - 1, current + delta));
-      feedRef.current?.querySelector(`[data-index="${next}"]`)?.scrollIntoView({ behavior: "smooth" });
+      // Episode stories change place in place, at once, like Instagram; the location feed scrolls.
+      feedRef.current?.querySelector(`[data-index="${next}"]`)?.scrollIntoView({ behavior: episodeId ? "auto" : "smooth" });
     },
     [items.length, current, episodeId],
   );
@@ -679,12 +701,22 @@ export function StoriesView({
       )}
       {hint && <div className="stories-hint">הקשה: תמונה הבאה · החלקה למעלה: מסעדה · החזקה: עצירה</div>}
       <div
-        className="stories-feed"
+        // A new episode is a new feed (it slides in from the side it came from).
+        key={episodeId ?? "feed"}
+        className={`stories-feed${episodeId ? " episode" : ""}${episodeId && enterFrom ? ` enter-${enterFrom}` : ""}`}
         ref={feedRef}
         tabIndex={0}
         aria-label="סטוריז מסעדות"
-        onTouchStart={press}
-        onTouchEnd={(e) => e.touches.length === 0 && release()}
+        onTouchStart={(e) => {
+          const t = e.touches[0];
+          swipeStart.current = t ? { x: t.clientX, y: t.clientY } : null;
+          press();
+        }}
+        onTouchEnd={(e) => {
+          const t = e.changedTouches[0];
+          if (t) onSwipeEnd(t.clientX, t.clientY);
+          if (e.touches.length === 0) release();
+        }}
         onTouchCancel={release}
         onMouseDown={press}
         onMouseUp={release}

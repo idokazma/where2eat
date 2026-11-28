@@ -1352,3 +1352,74 @@ describe("episode stories, Instagram-style", () => {
     expect(mockReplace).toHaveBeenCalledWith("/");
   });
 });
+
+describe("episode stories move sideways, not up and down", () => {
+  const row = (id: string, name: string, video: string, title: string, published: string, seconds: number) => ({
+    id, name_hebrew: name, image_url: photo(id), published_at: published, location: { city: "חיפה", lat: 32.8, lng: 34.98 },
+    episode_info: { video_id: video, channel_name: "מקור", title, published_at: published }, mention_timestamp_seconds: seconds,
+  });
+  // Circle order (newest first): vidNEW, vidMID, vidOLD.
+  const rows = [
+    row("a", "ראשונה", "vidNEW", "חדש", "2026-11-20", 60),
+    row("b", "שנייה", "vidNEW", "חדש", "2026-11-20", 900),
+    row("m", "אמצע", "vidMID", "אמצע", "2026-11-10", 30),
+    row("c", "ישנה", "vidOLD", "ישן", "2026-11-01", 30),
+  ];
+  const feed = () => screen.getByLabelText("סטוריז מסעדות");
+  const open = async (episode: string) => {
+    window.history.replaceState({}, "", `/stories?episode=${episode}`);
+    global.fetch = jest.fn(() => Promise.resolve({ ok: true, json: async () => ({ restaurants: rows }) })) as jest.Mock;
+    render(<FavoritesProvider><StoriesPage /></FavoritesProvider>);
+    return screen.findAllByRole("article");
+  };
+  const swipe = (dx: number, dy = 0) => {
+    fireEvent.touchStart(feed(), { touches: [{ clientX: 200, clientY: 400 }] });
+    fireEvent.touchEnd(feed(), { touches: [], changedTouches: [{ clientX: 200 + dx, clientY: 400 + dy }] });
+  };
+  beforeEach(() => mockReplace.mockClear());
+  afterEach(() => window.history.replaceState({}, "", "/"));
+
+  it("does not scroll up and down between the places of an episode", async () => {
+    await open("vidNEW");
+    expect(feed()).toHaveClass("episode");
+  });
+
+  it("changes place in place, at once (no vertical scrolling animation)", async () => {
+    jest.useFakeTimers();
+    try {
+      await open("vidNEW");
+      (Element.prototype.scrollIntoView as jest.Mock).mockClear();
+      act(() => jest.advanceTimersByTime(10_100));
+      const calls = (Element.prototype.scrollIntoView as jest.Mock).mock.calls;
+      expect(calls.length).toBeGreaterThan(0);
+      expect(calls.at(-1)[0]).toEqual(expect.objectContaining({ behavior: "auto" }));
+    } finally {
+      jest.useRealTimers();
+    }
+  });
+
+  it("a swipe toward the right opens the next episode (Hebrew: the next one is on the left)", async () => {
+    await open("vidMID");
+    swipe(140);
+    expect(mockReplace).toHaveBeenCalledWith("/stories?episode=vidOLD");
+  });
+
+  it("a swipe toward the left opens the previous episode", async () => {
+    await open("vidMID");
+    swipe(-140);
+    expect(mockReplace).toHaveBeenCalledWith("/stories?episode=vidNEW");
+  });
+
+  it("a mostly vertical or short move is not a swipe", async () => {
+    await open("vidMID");
+    swipe(30);
+    swipe(90, 200);
+    expect(mockReplace).not.toHaveBeenCalled();
+  });
+
+  it("there is no episode before the first one", async () => {
+    await open("vidNEW");
+    swipe(-140);
+    expect(mockReplace).not.toHaveBeenCalled();
+  });
+});
