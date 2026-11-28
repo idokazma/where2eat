@@ -15,6 +15,8 @@ import { getCoordinates, type EpisodeDetail, type Restaurant } from "@/types/res
 import {
   buildStories,
   episodeStories,
+  buildEpisodeCircles,
+  markEpisodeSeen,
   excerpt,
   formatClock,
   momentStart,
@@ -133,6 +135,13 @@ export function StoriesView({
   const [failedImages, setFailedImages] = useState<Set<string>>(new Set());
   const [episodes, setEpisodes] = useState<Record<string, EpisodeDetail | null>>({});
   const [slideAt, setSlideAt] = useState<Record<string, number>>({});
+  // Another episode (the next one, on its own): start at its first place.
+  const [shownEpisode, setShownEpisode] = useState(episodeId);
+  if (shownEpisode !== episodeId) {
+    setShownEpisode(episodeId);
+    setCurrent(0);
+    setSlideAt({});
+  }
   // Paid Google photos granted this visit: only ones the viewer moved to, up to the limit.
   const [granted, setGranted] = useState<Set<string>>(new Set());
   const [player, setPlayer] = useState<{ story: Story; slide: StorySlide } | null>(null);
@@ -240,6 +249,11 @@ export function StoriesView({
       ...far.map((story) => ({ kind: "story" as const, story })),
     ];
   }, [feed]);
+
+  // A new episode starts at the top of the feed.
+  useEffect(() => {
+    if (episodeId) feedRef.current?.scrollTo?.({ top: 0 });
+  }, [episodeId]);
 
   // Track the story in view.
   useEffect(() => {
@@ -375,12 +389,38 @@ export function StoriesView({
     if (f?.photo.paid) grant(f.photo.url);
   };
 
+  // Episode stories (from a home page circle), Instagram-style: after the episode's last
+  // place come the next episode's places, in the circles' order; after the last episode,
+  // back to the home page. Replace, not push, so closing still returns to the home page.
+  const episodeOrder = useMemo(
+    () => (episodeId && restaurants ? buildEpisodeCircles(restaurants).map((c) => c.videoId) : []),
+    [episodeId, restaurants],
+  );
+  const goNextEpisode = () => {
+    const next = episodeOrder[episodeOrder.indexOf(episodeId ?? "") + 1];
+    if (!next) {
+      router.replace("/");
+      return;
+    }
+    markEpisodeSeen(typeof window === "undefined" ? null : window.localStorage, next);
+    router.replace(`/stories?episode=${encodeURIComponent(next)}`);
+  };
+  // Kept in a ref so the place timer does not restart when the router object changes.
+  const nextEpisodeRef = useRef(goNextEpisode);
+  useEffect(() => {
+    nextEpisodeRef.current = goNextEpisode;
+  });
+
   const goStory = useCallback(
     (delta: number) => {
+      if (episodeId && delta > 0 && current >= items.length - 1) {
+        nextEpisodeRef.current();
+        return;
+      }
       const next = Math.max(0, Math.min(items.length - 1, current + delta));
       feedRef.current?.querySelector(`[data-index="${next}"]`)?.scrollIntoView({ behavior: "smooth" });
     },
-    [items.length, current],
+    [items.length, current, episodeId],
   );
 
   useEffect(() => {
@@ -423,10 +463,12 @@ export function StoriesView({
   };
   // A new place in view (by hand or on its own) or a released finger restarts the count.
   useEffect(() => {
-    if (!autoplay || current >= items.length - 1) return;
+    if (!autoplay || items.length === 0) return;
+    // The last place of the feed only moves on in episode stories (to the next episode).
+    if (current >= items.length - 1 && !episodeId) return;
     const t = setTimeout(() => goStory(1), STORY_MS);
     return () => clearTimeout(t);
-  }, [autoplay, current, items.length, goStory]);
+  }, [autoplay, current, items.length, goStory, episodeId]);
 
   const openPlayer = (story: Story, slide: StorySlide) => {
     setPlayer({ story, slide });
@@ -674,6 +716,7 @@ export function StoriesView({
               {index >= current - MOUNT_BEHIND && index <= current + MOUNT_AHEAD && (
             <StoryView
               story={item.story}
+              placeBar={episodeId ? { count: items.length, index } : null}
               near={index >= current - 1 && index <= current + 3}
               active={index === current}
               failedImages={failedImages}
@@ -806,6 +849,7 @@ export function StoriesView({
 
 function StoryView({
   story: base,
+  placeBar,
   near,
   active,
   failedImages,
@@ -830,6 +874,8 @@ function StoryView({
   story: Story;
   near: boolean;
   active: boolean;
+  /** Episode stories: one bar segment per place of the episode, not per photo. */
+  placeBar: { count: number; index: number } | null;
   failedImages: Set<string>;
   saved: boolean;
   slideIndex: number;
@@ -1084,7 +1130,17 @@ function StoryView({
           )}
         </div>
       )}
-      {visible.length > 1 && (
+      {placeBar ? (
+        <div className="stories-dots place" aria-hidden="true">
+          {Array.from({ length: placeBar.count }, (_, i) => (
+            <i
+              key={i === placeBar.index && autoplay ? `run-${placeBar.index}` : i}
+              // Like Instagram: places already seen keep a full bar, the current one fills.
+              className={i === placeBar.index ? (autoplay ? "on run" : "on") : i < placeBar.index ? "seen" : ""}
+            />
+          ))}
+        </div>
+      ) : visible.length > 1 && (
         <div className="stories-dots" aria-hidden="true">
           {visible.map((i, pos) => (
             <i

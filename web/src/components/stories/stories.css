@@ -451,6 +451,10 @@
   background: linear-gradient(to left, #fff 50%, rgba(255, 255, 255, 0.35) 50%) left / 200% 100% no-repeat;
   animation: stories-fill 4s linear forwards;
 }
+/* Episode stories: a segment per place, filling over the place's 10 s. */
+.stories-dots.place i.run {
+  animation-duration: 10s;
+}
 @keyframes stories-fill {
   to {
     background-position: right;
