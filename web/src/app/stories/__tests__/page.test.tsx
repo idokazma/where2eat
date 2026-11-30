@@ -1423,3 +1423,31 @@ describe("episode stories move sideways, not up and down", () => {
     expect(mockReplace).not.toHaveBeenCalled();
   });
 });
+
+describe("a place opens on its first photo whatever the browser's starting position", () => {
+  it("moves the strip to the photo in view when the place's photos arrive", async () => {
+    // Safari can leave a right-to-left strip at its far end when photos are added after
+    // it appears; here the first photo sits 1170 px away from the strip's edge.
+    const rect = jest.spyOn(Element.prototype, "getBoundingClientRect").mockImplementation(function (this: Element) {
+      const left = this.getAttribute("data-slide") === "0" ? -1170 : 0;
+      return { left, right: left + 390, top: 0, bottom: 844, width: 390, height: 844, x: left, y: 0, toJSON: () => ({}) } as DOMRect;
+    });
+    try {
+      const place = { ...restaurants[1], google_place_id: "ChIJalign", photos: [], stored_photos: [] };
+      (global.fetch as jest.Mock).mockImplementation((url: string) => Promise.resolve({
+        ok: true,
+        json: async () => String(url).includes("/api/photos/place/") ? { count: 3 }
+          : String(url).includes("/api/episodes/") ? episode : { restaurants: [place] },
+      }));
+      await startFromTelAviv();
+      const article = (await screen.findAllByRole("article"))[0];
+      await waitFor(() => expect(within(article).getAllByRole("group")).toHaveLength(4));
+      const strip = article.querySelector(".stories-frames")!;
+      const moves = (Element.prototype.scrollTo as jest.Mock).mock.calls.filter((_, i) =>
+        (Element.prototype.scrollTo as jest.Mock).mock.contexts[i] === strip);
+      expect(moves.at(-1)?.[0]).toEqual(expect.objectContaining({ left: -1170 }));
+    } finally {
+      rect.mockRestore();
+    }
+  });
+});
