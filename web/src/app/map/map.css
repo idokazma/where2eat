@@ -622,3 +622,107 @@
     justify-content: center;
   }
 }
+
+/* ---- Poster restyle (concept F): paper, stickers, ink outlines ---- */
+.discovery-map { background: #fbf2df; }
+.discovery-search {
+  border: 2.5px solid #1d1a24;
+  box-shadow: 0 4px 0 #1d1a2422, 0 6px 14px #0000001a;
+}
+.discovery-filter-button {
+  border: 2.5px solid #1d1a24;
+  box-shadow: 0 4px 0 #1d1a2422, 0 6px 14px #0000001a;
+}
+.discovery-chips {
+  display: flex;
+  gap: 8px;
+  margin-top: 12px;
+  pointer-events: auto;
+  overflow-x: auto;
+  padding: 2px 2px 8px;
+  scrollbar-width: none;
+}
+.discovery-chip {
+  flex: 0 0 auto;
+  width: 44px;
+  height: 40px;
+  border-radius: 12px;
+  border: 2px solid #fff;
+  color: #fff;
+  font-size: 19px;
+  font-weight: 800;
+  line-height: 1;
+  box-shadow: 0 3px 6px #00000038;
+  opacity: 0.92;
+  transition: transform 0.12s;
+}
+.discovery-chip.on {
+  transform: translateY(-2px) scale(1.08);
+  opacity: 1;
+  outline: 2.5px solid #1d1a24;
+  outline-offset: 1px;
+}
+.discovery-chip-all {
+  width: auto;
+  min-width: 56px;
+  padding: 0 14px;
+  background: #1d1a24;
+  font-size: 15px;
+  opacity: 0.5;
+}
+.discovery-chip-all.on { opacity: 1; outline: none; }
+.discovery-scope {
+  background: #fffaf0e6;
+  border-color: #d9c9a3;
+  color: #8a6b2f;
+  margin-top: 4px;
+}
+.discovery-list-button {
+  border: 2.5px solid #1d1a24;
+  box-shadow: 0 4px 0 #1d1a2422;
+}
+.discovery-map-controls button { border: 2px solid #1d1a24; }
+.discovery-map-controls > div { border: 0; }
+
+/* Stickers: rounded squares, white edge, soft drop shadow. */
+.discovery-dot.discovery-sticker {
+  width: 34px;
+  height: 34px;
+  border: 2.5px solid #fff;
+  border-radius: 10px;
+  color: #fff;
+  font-size: 17px;
+  font-weight: 800;
+  box-shadow: 0 4px 7px #00000040;
+  text-shadow: 0 1px 0 #0002;
+}
+/* Cluster: dark count tile with a second tile peeking out behind it. */
+.discovery-dot.discovery-cluster {
+  position: relative;
+  width: 40px;
+  height: 40px;
+  border: 2.5px solid #fff;
+  border-radius: 12px;
+  font-size: 16px;
+  box-shadow: 4px -4px 0 -1px #1d1a24, 0 5px 8px #00000040;
+}
+.discovery-dot.discovery-selected {
+  outline: 3px solid #1d1a24;
+  outline-offset: 2px;
+  transform: scale(1.12);
+}
+/* Speech-bubble callout for the selected restaurant. */
+.discovery-label.discovery-bubble.leaflet-tooltip {
+  background: #fff;
+  border: 2.5px solid #1d1a24;
+  border-radius: 14px;
+  box-shadow: 3px 4px 0 #1d1a24;
+  padding: 7px 14px;
+  font-size: 15px;
+  text-shadow: none;
+}
+.discovery-label.discovery-bubble:before {
+  display: block;
+  border-top-color: #1d1a24;
+  margin-bottom: -1px;
+}

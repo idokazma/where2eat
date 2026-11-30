@@ -36,6 +36,30 @@ function RasterBaseLayer() {
   );
 }
 
+/** Small wave marks tiled over the water (the poster look). */
+function waveImage(): ImageData | null {
+  const w = 160;
+  const h = 112;
+  const canvas = document.createElement("canvas");
+  canvas.width = w;
+  canvas.height = h;
+  const ctx = canvas.getContext("2d");
+  if (!ctx) return null;
+  ctx.strokeStyle = "#7db9d8";
+  ctx.lineWidth = 3;
+  ctx.lineCap = "round";
+  const wave = (x: number, y: number) => {
+    ctx.beginPath();
+    ctx.moveTo(x, y);
+    ctx.quadraticCurveTo(x + 8, y - 12, x + 16, y);
+    ctx.quadraticCurveTo(x + 24, y + 12, x + 32, y);
+    ctx.stroke();
+  };
+  wave(18, 34);
+  wave(100, 90);
+  return ctx.getImageData(0, 0, w, h);
+}
+
 function webglSupported(): boolean {
   try {
     const canvas = document.createElement("canvas");
@@ -82,7 +106,17 @@ function PosterBaseLayer() {
         });
         layer.addTo(map);
         glLayer = layer as never;
-        const mlMap = layer.getMaplibreMap() as { loaded: () => boolean };
+        const mlMap = layer.getMaplibreMap() as unknown as {
+          loaded: () => boolean;
+          on: (e: string, f: (ev: { id: string }) => void) => void;
+          hasImage: (id: string) => boolean;
+          addImage: (id: string, img: ImageData, o?: object) => void;
+        };
+        mlMap.on("styleimagemissing", (ev) => {
+          if (ev.id !== "poster-wave" || mlMap.hasImage(ev.id)) return;
+          const img = waveImage();
+          if (img) mlMap.addImage(ev.id, img, { pixelRatio: 2 });
+        });
         // Poll instead of events: the style can finish loading before any
         // listener attaches, and "load" waits on every source.
         const started = Date.now();
@@ -139,6 +173,7 @@ interface MapViewProps {
   favoriteIds?: Set<string>;
   userCoords?: GeoCoords | null;
   userAccuracy?: number | null;
+  sourceColors?: Record<string, string>;
   selectedRestaurantId?: string | null;
   onMarkerClick?: (id: string) => void;
   onDismiss?: () => void;
@@ -149,6 +184,7 @@ interface MapViewProps {
 
 function DiscoveryLayers({
   restaurants,
+  sourceColors,
   favoriteIds,
   userCoords,
   userAccuracy,
@@ -226,11 +262,21 @@ function DiscoveryLayers({
           favoriteIds?.has(
             restaurant.google_places?.place_id || restaurant.name_hebrew,
           );
-        const size = cluster ? 42 : 30;
+        const size = cluster ? 40 : 34;
         const recommender = restaurantSources(restaurant)[0]?.trim();
         const letter = recommender ? [...recommender][0] : "";
+        // A cluster takes the colour of its most common recommender.
+        const tally = new Map<string, number>();
+        for (const item of group.items) {
+          const first = restaurantSources(item)[0]?.trim();
+          if (first) tally.set(first, (tally.get(first) ?? 0) + 1);
+        }
+        const lead = cluster
+          ? [...tally.entries()].sort((a, b) => b[1] - a[1])[0]?.[0]
+          : recommender;
+        const color = (lead && sourceColors?.[lead]) || "#ff6b6b";
         const icon = L.divIcon({
-          html: `<span class="discovery-dot discovery-sticker ${cluster ? "discovery-cluster" : ""} ${selected ? "discovery-selected" : ""} ${saved && !cluster ? "discovery-saved" : ""}">${cluster ? group.items.length : letter}</span>`,
+          html: `<span class="discovery-dot discovery-sticker ${cluster ? "discovery-cluster" : ""} ${selected ? "discovery-selected" : ""} ${saved && !cluster ? "discovery-saved" : ""}" style="background:${color}">${cluster ? group.items.length : letter}</span>`,
           className: "discovery-marker",
           iconSize: [size, size],
           iconAnchor: [size / 2, size / 2],
@@ -278,9 +324,9 @@ function DiscoveryLayers({
             {!cluster && (selected || map.getZoom() >= 16) && (
               <Tooltip
                 permanent
-                direction="bottom"
-                className="discovery-label"
-                offset={[0, 14]}
+                direction={selected ? "top" : "bottom"}
+                className={`discovery-label ${selected ? "discovery-bubble" : ""}`}
+                offset={selected ? [0, -22] : [0, 16]}
               >
                 {restaurant.name_hebrew}
               </Tooltip>
@@ -318,8 +364,8 @@ function ZoomControls({ onLocateMe, locationLoading }: MapViewProps) {
 export default function MapView(props: MapViewProps) {
   return (
     <MapContainer
-      center={[32.0853, 34.7818]}
-      zoom={13}
+      center={[32.0735, 34.7745]}
+      zoom={14}
       className="w-full h-full discovery-map"
       zoomControl={false}
       scrollWheelZoom

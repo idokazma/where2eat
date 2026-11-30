@@ -153,3 +153,27 @@ export function getRestaurantInstagramUrl(r: Restaurant): string | null {
     return null;
   }
 }
+
+/** Poster sticker palette; sources get colours by popularity rank so the
+ * most common recommenders never share one. */
+export const STICKER_COLORS = [
+  "#ff6b6b",
+  "#4285e8",
+  "#ffb020",
+  "#3dbd8c",
+  "#a66be8",
+  "#ff8fb1",
+];
+export function stickerColors(restaurants: Restaurant[]): Record<string, string> {
+  const counts = new Map<string, number>();
+  restaurants.forEach((r) =>
+    restaurantSources(r).forEach((s) => counts.set(s, (counts.get(s) ?? 0) + 1)),
+  );
+  const out: Record<string, string> = {};
+  [...counts.entries()]
+    .sort((a, b) => b[1] - a[1] || a[0].localeCompare(b[0]))
+    .forEach(([s], i) => {
+      out[s] = STICKER_COLORS[i % STICKER_COLORS.length];
+    });
+  return out;
+}
