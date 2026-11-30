@@ -11,11 +11,126 @@ import {
 } from "react-leaflet";
 import * as L from "leaflet";
 import "leaflet/dist/leaflet.css";
+import "maplibre-gl/dist/maplibre-gl.css";
 import type { Restaurant } from "@/types/restaurant";
 import { getCoordinates } from "@/types/restaurant";
 import { UserLocationMarker } from "./UserLocationMarker";
-import { groupMapPoints, mapId } from "@/lib/map-discovery";
+import {
+  groupMapPoints,
+  mapId,
+  restaurantSources,
+} from "@/lib/map-discovery";
 import { haversineDistance, type GeoCoords } from "@/lib/geo-utils";
+
+const OSM_ATTRIBUTION =
+  '&copy; <a href="https://www.openstreetmap.org/copyright">OpenStreetMap</a> contributors';
+const POSTER_ATTRIBUTION = `${OSM_ATTRIBUTION} &copy; <a href="https://openmaptiles.org">OpenMapTiles</a> &middot; <a href="https://openfreemap.org">OpenFreeMap</a>`;
+
+function RasterBaseLayer() {
+  return (
+    <TileLayer
+      attribution={OSM_ATTRIBUTION}
+      url="https://{s}.tile.openstreetmap.org/{z}/{x}/{y}.png"
+      maxZoom={19}
+    />
+  );
+}
+
+function webglSupported(): boolean {
+  try {
+    const canvas = document.createElement("canvas");
+    return !!(canvas.getContext("webgl2") || canvas.getContext("webgl"));
+  } catch {
+    return false;
+  }
+}
+
+/**
+ * Poster-style vector base map (concept F): MapLibre GL rendered through the
+ * Leaflet bridge, with our own Hebrew-first style JSON. Falls back to the
+ * plain raster OSM layer when WebGL or the style/tiles fail to load.
+ */
+function PosterBaseLayer() {
+  const map = useMap();
+  const [failed, setFailed] = useState(() => !webglSupported());
+  // react-leaflet applies MapContainer className only at mount, so the
+  // "poster-vector" marker class is toggled on the container element itself.
+
+  useEffect(() => {
+    let cancelled = false;
+    let glLayer: { removeFrom: (m: L.Map) => void; getMaplibreMap: () => { once: (e: string, f: () => void) => void } } | null = null;
+    let timer: ReturnType<typeof setTimeout> | undefined;
+
+    if (failed) return; // no WebGL: raster fallback is already rendered
+
+    (async () => {
+      try {
+        // Turbopack/Webpack can't resolve MapLibre's bundled worker URL;
+        // serve the worker as a static asset instead.
+        const { setWorkerUrl } = await import("maplibre-gl");
+        await setWorkerUrl("/map/maplibre-gl-worker.mjs");
+        const { maplibreGL } = await import(
+          "@maplibre/maplibre-gl-leaflet"
+        );
+        if (cancelled) return;
+        const layer = maplibreGL({
+          style: "/map/poster-style.json",
+          attributionControl: {
+            compact: true,
+            customAttribution: POSTER_ATTRIBUTION,
+          },
+        });
+        layer.addTo(map);
+        glLayer = layer as never;
+        const mlMap = layer.getMaplibreMap() as { loaded: () => boolean };
+        // Poll instead of events: the style can finish loading before any
+        // listener attaches, and "load" waits on every source.
+        const started = Date.now();
+        const poll = () => {
+          if (cancelled) return;
+          let isLoaded = false;
+          try {
+            isLoaded = mlMap.loaded();
+          } catch {
+            return; // layer torn down; nothing to do
+          }
+          if (isLoaded) {
+            map.getContainer().classList.add("poster-vector");
+            return;
+          }
+          if (Date.now() - started > 15000) {
+            // Vector style never finished loading: drop to raster tiles.
+            try {
+              map.removeLayer(layer as never);
+            } catch {
+              /* already gone */
+            }
+            setFailed(true);
+            return;
+          }
+          timer = setTimeout(poll, 500);
+        };
+        poll();
+      } catch {
+        if (!cancelled) setFailed(true);
+      }
+    })();
+
+    return () => {
+      cancelled = true;
+      if (timer) clearTimeout(timer);
+      if (glLayer) {
+        try {
+          glLayer.removeFrom(map);
+        } catch {
+          /* map may already be gone */
+        }
+      }
+    };
+  }, [map, failed]);
+
+  return failed ? <RasterBaseLayer /> : null;
+}
 
 export type MapRestaurant = Restaurant;
 
@@ -111,9 +226,11 @@ function DiscoveryLayers({
           favoriteIds?.has(
             restaurant.google_places?.place_id || restaurant.name_hebrew,
           );
-        const size = cluster ? 42 : 28;
+        const size = cluster ? 42 : 30;
+        const recommender = restaurantSources(restaurant)[0]?.trim();
+        const letter = recommender ? [...recommender][0] : "";
         const icon = L.divIcon({
-          html: `<span class="discovery-dot ${cluster ? "discovery-cluster" : ""} ${selected ? "discovery-selected" : ""} ${saved && !cluster ? "discovery-saved" : ""}">${cluster ? group.items.length : ""}</span>`,
+          html: `<span class="discovery-dot discovery-sticker ${cluster ? "discovery-cluster" : ""} ${selected ? "discovery-selected" : ""} ${saved && !cluster ? "discovery-saved" : ""}">${cluster ? group.items.length : letter}</span>`,
           className: "discovery-marker",
           iconSize: [size, size],
           iconAnchor: [size / 2, size / 2],
@@ -207,12 +324,8 @@ export default function MapView(props: MapViewProps) {
       zoomControl={false}
       scrollWheelZoom
     >
-      {/* Keep the existing OSM provider and visible attribution. No new tile service. */}
-      <TileLayer
-        attribution='&copy; <a href="https://www.openstreetmap.org/copyright">OpenStreetMap</a> contributors'
-        url="https://{s}.tile.openstreetmap.org/{z}/{x}/{y}.png"
-        maxZoom={19}
-      />
+      {/* Poster-style vector tiles (concept F); raster OSM layer is the fallback. */}
+      <PosterBaseLayer />
       <DiscoveryLayers {...props} />
       <ZoomControls {...props} />
     </MapContainer>
