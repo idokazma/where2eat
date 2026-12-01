@@ -11,11 +11,161 @@ import {
 } from "react-leaflet";
 import * as L from "leaflet";
 import "leaflet/dist/leaflet.css";
+import "maplibre-gl/dist/maplibre-gl.css";
 import type { Restaurant } from "@/types/restaurant";
 import { getCoordinates } from "@/types/restaurant";
 import { UserLocationMarker } from "./UserLocationMarker";
-import { groupMapPoints, mapId } from "@/lib/map-discovery";
+import {
+  groupMapPoints,
+  MAP_START,
+  mapId,
+  restaurantSources,
+} from "@/lib/map-discovery";
 import { haversineDistance, type GeoCoords } from "@/lib/geo-utils";
+
+const OSM_ATTRIBUTION =
+  '&copy; <a href="https://www.openstreetmap.org/copyright">OpenStreetMap</a> contributors';
+const POSTER_ATTRIBUTION = `${OSM_ATTRIBUTION} &copy; <a href="https://openmaptiles.org">OpenMapTiles</a> &middot; <a href="https://openfreemap.org">OpenFreeMap</a>`;
+
+function RasterBaseLayer() {
+  return (
+    <TileLayer
+      attribution={OSM_ATTRIBUTION}
+      url="https://{s}.tile.openstreetmap.org/{z}/{x}/{y}.png"
+      maxZoom={19}
+    />
+  );
+}
+
+/** Small wave marks tiled over the water (the poster look). */
+function waveImage(): ImageData | null {
+  const w = 160;
+  const h = 112;
+  const canvas = document.createElement("canvas");
+  canvas.width = w;
+  canvas.height = h;
+  const ctx = canvas.getContext("2d");
+  if (!ctx) return null;
+  ctx.strokeStyle = "#7db9d8";
+  ctx.lineWidth = 3;
+  ctx.lineCap = "round";
+  const wave = (x: number, y: number) => {
+    ctx.beginPath();
+    ctx.moveTo(x, y);
+    ctx.quadraticCurveTo(x + 8, y - 12, x + 16, y);
+    ctx.quadraticCurveTo(x + 24, y + 12, x + 32, y);
+    ctx.stroke();
+  };
+  wave(18, 34);
+  wave(100, 90);
+  return ctx.getImageData(0, 0, w, h);
+}
+
+function webglSupported(): boolean {
+  try {
+    const canvas = document.createElement("canvas");
+    return !!(canvas.getContext("webgl2") || canvas.getContext("webgl"));
+  } catch {
+    return false;
+  }
+}
+
+/**
+ * Poster-style vector base map (concept F): MapLibre GL rendered through the
+ * Leaflet bridge, with our own Hebrew-first style JSON. Falls back to the
+ * plain raster OSM layer when WebGL or the style/tiles fail to load.
+ */
+function PosterBaseLayer() {
+  const map = useMap();
+  const [failed, setFailed] = useState(() => !webglSupported());
+  // react-leaflet applies MapContainer className only at mount, so the
+  // "poster-vector" marker class is toggled on the container element itself.
+
+  useEffect(() => {
+    let cancelled = false;
+    let glLayer: { removeFrom: (m: L.Map) => void; getMaplibreMap: () => { once: (e: string, f: () => void) => void } } | null = null;
+    let timer: ReturnType<typeof setTimeout> | undefined;
+
+    if (failed) return; // no WebGL: raster fallback is already rendered
+
+    (async () => {
+      try {
+        // Turbopack/Webpack can't resolve MapLibre's bundled worker URL;
+        // serve the worker as a static asset instead.
+        const { setWorkerUrl } = await import("maplibre-gl");
+        await setWorkerUrl("/map/maplibre-gl-worker.mjs");
+        const { maplibreGL } = await import(
+          "@maplibre/maplibre-gl-leaflet"
+        );
+        if (cancelled) return;
+        const layer = maplibreGL({
+          style: "/map/poster-style.json",
+          attributionControl: {
+            compact: true,
+            customAttribution: POSTER_ATTRIBUTION,
+          },
+        });
+        layer.addTo(map);
+        glLayer = layer as never;
+        const mlMap = layer.getMaplibreMap() as unknown as {
+          loaded: () => boolean;
+          on: (e: string, f: (ev: { id: string }) => void) => void;
+          hasImage: (id: string) => boolean;
+          addImage: (id: string, img: ImageData, o?: object) => void;
+        };
+        mlMap.on("styleimagemissing", (ev) => {
+          if (ev.id !== "poster-wave" || mlMap.hasImage(ev.id)) return;
+          const img = waveImage();
+          if (img) mlMap.addImage(ev.id, img, { pixelRatio: 2 });
+        });
+        // Poll instead of events: the style can finish loading before any
+        // listener attaches, and "load" waits on every source.
+        const started = Date.now();
+        const poll = () => {
+          if (cancelled) return;
+          let isLoaded = false;
+          try {
+            isLoaded = mlMap.loaded();
+          } catch {
+            return; // layer torn down; nothing to do
+          }
+          if (isLoaded) {
+            map.getContainer().classList.add("poster-vector");
+            return;
+          }
+          if (Date.now() - started > 15000) {
+            // Vector style never finished loading: drop to raster tiles.
+            try {
+              map.removeLayer(layer as never);
+            } catch {
+              /* already gone */
+            }
+            setFailed(true);
+            return;
+          }
+          timer = setTimeout(poll, 500);
+        };
+        poll();
+      } catch {
+        if (!cancelled) setFailed(true);
+      }
+    })();
+
+    return () => {
+      cancelled = true;
+      if (timer) clearTimeout(timer);
+      if (glLayer) {
+        try {
+          glLayer.removeFrom(map);
+        } catch {
+          /* map may already be gone */
+        }
+      }
+    };
+  }, [map, failed]);
+
+  return failed ? <RasterBaseLayer /> : null;
+}
 
 export type MapRestaurant = Restaurant;
 
@@ -24,6 +174,7 @@ interface MapViewProps {
   favoriteIds?: Set<string>;
   userCoords?: GeoCoords | null;
   userAccuracy?: number | null;
+  sourceColors?: Record<string, string>;
   selectedRestaurantId?: string | null;
   onMarkerClick?: (id: string) => void;
   onDismiss?: () => void;
@@ -34,6 +185,7 @@ interface MapViewProps {
 
 function DiscoveryLayers({
   restaurants,
+  sourceColors,
   favoriteIds,
   userCoords,
   userAccuracy,
@@ -111,9 +263,21 @@ function DiscoveryLayers({
           favoriteIds?.has(
             restaurant.google_places?.place_id || restaurant.name_hebrew,
           );
-        const size = cluster ? 42 : 28;
+        const size = cluster ? 40 : 34;
+        const recommender = restaurantSources(restaurant)[0]?.trim();
+        const letter = recommender ? [...recommender][0] : "";
+        // A cluster takes the colour of its most common recommender.
+        const tally = new Map<string, number>();
+        for (const item of group.items) {
+          const first = restaurantSources(item)[0]?.trim();
+          if (first) tally.set(first, (tally.get(first) ?? 0) + 1);
+        }
+        const lead = cluster
+          ? [...tally.entries()].sort((a, b) => b[1] - a[1])[0]?.[0]
+          : recommender;
+        const color = (lead && sourceColors?.[lead]) || "#ff6b6b";
         const icon = L.divIcon({
-          html: `<span class="discovery-dot ${cluster ? "discovery-cluster" : ""} ${selected ? "discovery-selected" : ""} ${saved && !cluster ? "discovery-saved" : ""}">${cluster ? group.items.length : ""}</span>`,
+          html: `<span class="discovery-dot discovery-sticker ${cluster ? "discovery-cluster" : ""} ${selected ? "discovery-selected" : ""} ${saved && !cluster ? "discovery-saved" : ""}" style="background:${color}">${cluster ? group.items.length : letter}</span>`,
           className: "discovery-marker",
           iconSize: [size, size],
           iconAnchor: [size / 2, size / 2],
@@ -161,9 +325,9 @@ function DiscoveryLayers({
             {!cluster && (selected || map.getZoom() >= 16) && (
               <Tooltip
                 permanent
-                direction="bottom"
-                className="discovery-label"
-                offset={[0, 14]}
+                direction={selected ? "top" : "bottom"}
+                className={`discovery-label ${selected ? "discovery-bubble" : ""}`}
+                offset={selected ? [0, -22] : [0, 16]}
               >
                 {restaurant.name_hebrew}
               </Tooltip>
@@ -201,18 +365,14 @@ function ZoomControls({ onLocateMe, locationLoading }: MapViewProps) {
 export default function MapView(props: MapViewProps) {
   return (
     <MapContainer
-      center={[32.0853, 34.7818]}
-      zoom={13}
+      center={MAP_START.center}
+      zoom={MAP_START.zoom}
       className="w-full h-full discovery-map"
       zoomControl={false}
       scrollWheelZoom
     >
-      {/* Keep the existing OSM provider and visible attribution. No new tile service. */}
-      <TileLayer
-        attribution='&copy; <a href="https://www.openstreetmap.org/copyright">OpenStreetMap</a> contributors'
-        url="https://{s}.tile.openstreetmap.org/{z}/{x}/{y}.png"
-        maxZoom={19}
-      />
+      {/* Poster-style vector tiles (concept F); raster OSM layer is the fallback. */}
+      <PosterBaseLayer />
       <DiscoveryLayers {...props} />
       <ZoomControls {...props} />
     </MapContainer>

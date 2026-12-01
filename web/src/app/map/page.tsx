@@ -24,6 +24,7 @@ import {
   isSaved,
   mapId,
 } from "@/lib/map-discovery";
+import { stickerColors } from "@/lib/map-discovery";
 import { formatDistance, haversineDistance } from "@/lib/geo-utils";
 import { MapPreviewCard } from "@/components/map/MapPreviewCard";
 import "./map.css";
@@ -120,6 +121,18 @@ export default function MapPage() {
       ].sort(),
     [mappable],
   );
+  // Sticker chips: the most-recommending sources first.
+  const chipSources = useMemo(() => {
+    const counts = new Map<string, number>();
+    mappable.forEach((r) =>
+      restaurantSources(r).forEach((s) => counts.set(s, (counts.get(s) ?? 0) + 1)),
+    );
+    return [...counts.entries()]
+      .sort((a, b) => b[1] - a[1])
+      .slice(0, 5)
+      .map(([s]) => s);
+  }, [mappable]);
+  const colors = useMemo(() => stickerColors(mappable), [mappable]);
   const cuisines = useMemo(
     () =>
       [
@@ -197,6 +210,7 @@ export default function MapPage() {
               favoriteIds={favoriteIds}
               userCoords={coords}
               userAccuracy={accuracy}
+              sourceColors={colors}
               locationLoading={locating}
               onLocateMe={() => {
                 getCurrentPosition().catch(() => {});
@@ -233,6 +247,27 @@ export default function MapPage() {
                   <SlidersHorizontal size={22} />
                   {activeFilters > 0 && <b>{activeFilters}</b>}
                 </button>
+              </div>
+              <div className="discovery-chips" role="group" aria-label="סינון לפי מקור">
+                <button
+                  className={`discovery-chip discovery-chip-all ${!source ? "on" : ""}`}
+                  onClick={() => setSource("")}
+                >
+                  הכל
+                </button>
+                {chipSources.map((s) => (
+                  <button
+                    key={s}
+                    title={s}
+                    aria-label={s}
+                    aria-pressed={source === s}
+                    className={`discovery-chip ${source === s ? "on" : ""}`}
+                    style={{ background: colors[s] }}
+                    onClick={() => setSource(source === s ? "" : s)}
+                  >
+                    {[...s][0]}
+                  </button>
+                ))}
               </div>
               <p className="discovery-scope" role="status">
                 {displayed.length} על המפה
