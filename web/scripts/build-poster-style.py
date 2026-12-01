@@ -52,11 +52,12 @@ layers = [
   dict(id="city-label", type="symbol", **src("place", ["==", ["get", "class"], "city"], minzoom=5, maxzoom=11),
        layout={"text-field": HE, "text-font": ["Noto Sans Bold"], "text-size": w(5, 12, 10, 22)},
        paint={"text-color": INK, "text-opacity": 0.55}),
-  dict(id="neighborhood-labels", type="symbol", source="neighborhoods", minzoom=10,
+  # Background type: modest and faint so markers stay readable; gone when zoomed in to streets.
+  dict(id="neighborhood-labels", type="symbol", source="neighborhoods", minzoom=10, maxzoom=16,
        layout={"text-field": ["get", "name"], "text-font": ["Noto Sans Bold"],
-               "text-size": ["interpolate", ["linear"], ["zoom"], 10, 18, 12, 28, 14, 48, 16, 72],
+               "text-size": ["interpolate", ["linear"], ["zoom"], 10, 13, 12, 18, 14, 24, 16, 30],
                "text-letter-spacing": 0.04, "text-max-width": 7, "text-padding": 6, "symbol-sort-key": ["get", "rank"]},
-       paint={"text-color": INK, "text-opacity": 0.34}),
+       paint={"text-color": INK, "text-opacity": 0.26}),
 ]
 for i, f in enumerate(old["sources"]["neighborhoods"]["data"]["features"]):
     f["properties"]["rank"] = i

@@ -635,8 +635,8 @@
 }
 .discovery-chips {
   display: flex;
-  gap: 8px;
-  margin-top: 12px;
+  gap: 6px;
+  margin-top: 8px;
   pointer-events: auto;
   overflow-x: auto;
   padding: 2px 2px 8px;
@@ -644,12 +644,13 @@
 }
 .discovery-chip {
   flex: 0 0 auto;
-  width: 44px;
-  height: 40px;
-  border-radius: 12px;
+  /* Compact: the row sits over the map, so it should cover as little of it as possible. */
+  width: 36px;
+  height: 32px;
+  border-radius: 10px;
   border: 2px solid #fff;
   color: #fff;
-  font-size: 19px;
+  font-size: 16px;
   font-weight: 800;
   line-height: 1;
   box-shadow: 0 3px 6px #00000038;
@@ -664,8 +665,8 @@
 }
 .discovery-chip-all {
   width: auto;
-  min-width: 56px;
-  padding: 0 14px;
+  min-width: 48px;
+  padding: 0 12px;
   background: #1d1a24;
   font-size: 15px;
   opacity: 0.5;

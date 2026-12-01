@@ -154,6 +154,9 @@ export function getRestaurantInstagramUrl(r: Restaurant): string | null {
   }
 }
 
+/** Where the map opens: central Tel Aviv at a zoom where the city fits on a phone. */
+export const MAP_START: { center: [number, number]; zoom: number } = { center: [32.0853, 34.7818], zoom: 13 };
+
 /** Poster sticker palette; sources get colours by popularity rank so the
  * most common recommenders never share one. */
 export const STICKER_COLORS = [

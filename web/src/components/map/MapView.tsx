@@ -17,6 +17,7 @@ import { getCoordinates } from "@/types/restaurant";
 import { UserLocationMarker } from "./UserLocationMarker";
 import {
   groupMapPoints,
+  MAP_START,
   mapId,
   restaurantSources,
 } from "@/lib/map-discovery";
@@ -364,8 +365,8 @@ function ZoomControls({ onLocateMe, locationLoading }: MapViewProps) {
 export default function MapView(props: MapViewProps) {
   return (
     <MapContainer
-      center={[32.0735, 34.7745]}
-      zoom={14}
+      center={MAP_START.center}
+      zoom={MAP_START.zoom}
       className="w-full h-full discovery-map"
       zoomControl={false}
       scrollWheelZoom
