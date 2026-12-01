@@ -18,9 +18,11 @@ import { UserLocationMarker } from "./UserLocationMarker";
 import {
   groupMapPoints,
   MAP_START,
+  MAP_MAX_ZOOM,
   mapId,
-  restaurantSources,
   clusterRadius,
+  clusterTapAction,
+  cuisineColor,
 } from "@/lib/map-discovery";
 import { haversineDistance, type GeoCoords } from "@/lib/geo-utils";
 
@@ -178,7 +180,6 @@ interface MapViewProps {
   favoriteIds?: Set<string>;
   userCoords?: GeoCoords | null;
   userAccuracy?: number | null;
-  sourceColors?: Record<string, string>;
   selectedRestaurantId?: string | null;
   onMarkerClick?: (id: string) => void;
   onDismiss?: () => void;
@@ -189,7 +190,6 @@ interface MapViewProps {
 
 function DiscoveryLayers({
   restaurants,
-  sourceColors,
   favoriteIds,
   userCoords,
   userAccuracy,
@@ -269,14 +269,15 @@ function DiscoveryLayers({
             restaurant.google_places?.place_id || restaurant.name_hebrew,
           );
         const size = cluster ? 40 : 34;
-        // Colour = recommender (a cluster takes its most common one). No letters.
+        // Colour = kind of food (a group takes its most common one). No letters.
         const tally = new Map<string, number>();
         for (const item of group.items) {
-          const first = restaurantSources(item)[0]?.trim();
-          if (first) tally.set(first, (tally.get(first) ?? 0) + 1);
+          const c = cuisineColor(item.cuisine_type);
+          tally.set(c, (tally.get(c) ?? 0) + 1);
         }
-        const lead = [...tally.entries()].sort((a, b) => b[1] - a[1])[0]?.[0];
-        const color = (lead && sourceColors?.[lead]) || "#ff6b6b";
+        const color = [...tally.entries()].sort((a, b) => b[1] - a[1])[0]?.[0] ?? cuisineColor(null);
+        // Places at the same spot never separate by zooming: a tap lists them instead.
+        const tapAction = cluster ? clusterTapAction(group.items, map.getZoom(), MAP_MAX_ZOOM) : null;
         const icon = L.divIcon({
           html: `<span class="discovery-dot discovery-sticker ${cluster ? "discovery-cluster" : ""} ${selected ? "discovery-selected" : ""} ${saved && !cluster ? "discovery-saved" : ""}" style="background:${color}">${cluster ? group.items.length : ""}</span>`,
           className: "discovery-marker",
@@ -290,7 +291,9 @@ function DiscoveryLayers({
             icon={icon}
             title={
               cluster
-                ? `${group.items.length} מסעדות, לחצו להתקרבות`
+                ? tapAction === "list"
+                  ? `${group.items.length} מסעדות באותו מקום, לחצו לרשימה`
+                  : `${group.items.length} מסעדות, לחצו להתקרבות`
                 : restaurant.name_hebrew
             }
             alt={
@@ -303,7 +306,7 @@ function DiscoveryLayers({
                   onMarkerClick?.(id);
                   return;
                 }
-                if (map.getZoom() >= map.getMaxZoom()) {
+                if (tapAction === "list") {
                   onClusterSelect?.(group.items);
                   return;
                 }
@@ -317,7 +320,7 @@ function DiscoveryLayers({
                   {
                     paddingTopLeft: [55, 110],
                     paddingBottomRight: [55, 110],
-                    maxZoom: Math.min(map.getZoom() + 3, map.getMaxZoom()),
+                    maxZoom: Math.min(map.getZoom() + 3, MAP_MAX_ZOOM),
                   },
                 );
               },
@@ -368,6 +371,7 @@ export default function MapView(props: MapViewProps) {
     <MapContainer
       center={MAP_START.center}
       zoom={MAP_START.zoom}
+      maxZoom={MAP_MAX_ZOOM}
       className="w-full h-full discovery-map"
       zoomControl={false}
       scrollWheelZoom
