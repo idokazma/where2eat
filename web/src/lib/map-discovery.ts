@@ -160,10 +160,10 @@ export const MAP_START: { center: [number, number]; zoom: number } = { center: [
 
 /** Screen-space cluster radius (px) per zoom: pins stay separate sooner. */
 export function clusterRadius(zoom: number): number {
-  if (zoom >= 15) return 12;
-  if (zoom >= 14) return 24;
-  if (zoom >= 13) return 32;
-  if (zoom >= 12) return 36;
+  // Never below a marker's width (34 px, groups 40 px): closer pins would overlap.
+  if (zoom >= 14) return 36;
+  if (zoom >= 13) return 40;
+  if (zoom >= 12) return 42;
   return 44;
 }
 

@@ -20,6 +20,12 @@ describe("poster map", () => {
     expect(layer.maxzoom).toBeLessThanOrEqual(16);
   });
 
+  it("never groups by less than a marker's width, so zoomed-in markers do not pile up", () => {
+    // Markers are 34 px (groups 40 px): two places closer than that would be drawn on top
+    // of each other and be hard to tap (seen at zoom 15 with a 12 px radius).
+    for (const zoom of [13, 14, 15, 16, 18]) expect(clusterRadius(zoom)).toBeGreaterThanOrEqual(36);
+  });
+
   it("merges fewer pins the closer the map is zoomed", () => {
     const radii = [11, 12, 13, 14, 15, 18].map(clusterRadius);
     for (let i = 1; i < radii.length; i++) expect(radii[i]).toBeLessThanOrEqual(radii[i - 1]);

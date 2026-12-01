@@ -269,7 +269,6 @@ function DiscoveryLayers({
             restaurant.google_places?.place_id || restaurant.name_hebrew,
           );
         const size = cluster ? 40 : 34;
-        const recommender = restaurantSources(restaurant)[0]?.trim();
         // Colour = recommender (a cluster takes its most common one). No letters.
         const tally = new Map<string, number>();
         for (const item of group.items) {
