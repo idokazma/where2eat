@@ -1,6 +1,6 @@
 import fs from "fs";
 import path from "path";
-import { MAP_START, STICKER_COLORS, stickerColors } from "../map-discovery";
+import { MAP_START, STICKER_COLORS, clusterRadius, stickerColors } from "../map-discovery";
 import type { Restaurant } from "@/types/restaurant";
 
 const style = JSON.parse(fs.readFileSync(path.join(__dirname, "../../../public/map/poster-style.json"), "utf8"));
@@ -18,6 +18,12 @@ describe("poster map", () => {
     expect(Math.max(...sizes)).toBeLessThanOrEqual(30);
     expect(layer.paint["text-opacity"]).toBeLessThanOrEqual(0.3);
     expect(layer.maxzoom).toBeLessThanOrEqual(16);
+  });
+
+  it("merges fewer pins the closer the map is zoomed", () => {
+    const radii = [11, 12, 13, 14, 15, 18].map(clusterRadius);
+    for (let i = 1; i < radii.length; i++) expect(radii[i]).toBeLessThanOrEqual(radii[i - 1]);
+    expect(clusterRadius(13)).toBeLessThan(48);
   });
 
   it("gives the most common sources distinct colours, most common first", () => {
