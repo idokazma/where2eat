@@ -18,7 +18,6 @@ import { isListed } from "@/lib/restaurant-visibility";
 import type { Restaurant } from "@/types/restaurant";
 import { getCoordinates } from "@/types/restaurant";
 import {
-  stickerColors,
   favoriteKey,
   filterMapRestaurants,
   restaurantSources,
@@ -121,7 +120,6 @@ export default function MapPage() {
       ].sort(),
     [mappable],
   );
-  const colors = useMemo(() => stickerColors(mappable), [mappable]);
   const cuisines = useMemo(
     () =>
       [
@@ -199,7 +197,6 @@ export default function MapPage() {
               favoriteIds={favoriteIds}
               userCoords={coords}
               userAccuracy={accuracy}
-              sourceColors={colors}
               locationLoading={locating}
               onLocateMe={() => {
                 getCurrentPosition().catch(() => {});

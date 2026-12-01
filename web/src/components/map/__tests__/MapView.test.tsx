@@ -70,7 +70,8 @@ it("renders separated pins without Leaflet popups", () => {
   expect(select).toHaveBeenCalledWith("a");
 });
 it("groups close pins and zooms on cluster click", () => {
-  render(<MapView restaurants={[make("a"), make("b", 32.0001)]} />);
+  // About 110 m apart: separate places that zooming in will split.
+  render(<MapView restaurants={[make("a"), make("b", 32.001)]} />);
   expect(screen.getAllByTestId("marker")).toHaveLength(1);
   fireEvent.click(screen.getByTitle("2 מסעדות, לחצו להתקרבות"));
   expect(mockMap.fitBounds).toHaveBeenCalled();
@@ -94,6 +95,13 @@ it("lists coincident restaurants when maximum zoom cannot split them", () => {
       onClusterSelect={selectCluster}
     />,
   );
-  fireEvent.click(screen.getByTitle("2 מסעדות, לחצו להתקרבות"));
+  fireEvent.click(screen.getByTitle("2 מסעדות באותו מקום, לחצו לרשימה"));
   expect(selectCluster).toHaveBeenCalledWith([make("a"), make("b")]);
+});
+it("lists places at the same spot right away, without zooming (e.g. one building on Dizengoff)", () => {
+  const selectCluster = jest.fn();
+  render(<MapView restaurants={[make("a"), make("b")]} onClusterSelect={selectCluster} />);
+  fireEvent.click(screen.getByTitle("2 מסעדות באותו מקום, לחצו לרשימה"));
+  expect(selectCluster).toHaveBeenCalledWith([make("a"), make("b")]);
+  expect(mockMap.fitBounds).not.toHaveBeenCalled();
 });

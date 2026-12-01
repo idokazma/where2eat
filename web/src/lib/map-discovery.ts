@@ -1,6 +1,7 @@
 import type { Restaurant } from "@/types/restaurant";
 import { getCoordinates } from "@/types/restaurant";
 import { getStoredPhotoUrls, looksLikeLogo } from "@/lib/images";
+import { haversineDistance } from "@/lib/geo-utils";
 
 export const mapId = (r: Restaurant) =>
   r.google_places?.place_id || r.id || r.name_hebrew;
@@ -189,4 +190,63 @@ export function stickerColors(restaurants: Restaurant[]): Record<string, string>
       out[s] = STICKER_COLORS[i % STICKER_COLORS.length];
     });
   return out;
+}
+
+/** The map's deepest zoom. The vector base map sets none, so it is set here (as the old tiles had). */
+export const MAP_MAX_ZOOM = 19;
+
+/** Places this close together (metres) are one spot: zooming never separates them. */
+const SAME_SPOT_METERS = 25;
+
+/**
+ * What tapping a group of places does: zoom in to separate them, or, when they are at the
+ * same spot (several places in one building, two reviews of one place) or the map is at its
+ * deepest zoom, list them so each can be opened.
+ */
+export function clusterTapAction(items: Restaurant[], zoom: number, maxZoom: number): "list" | "zoom" {
+  if (zoom >= maxZoom) return "list";
+  const points = items
+    .map((r) => getCoordinates(r.location))
+    .filter((c): c is { latitude: number; longitude: number } => !!c)
+    .map((c) => ({ lat: c.latitude, lng: c.longitude }));
+  if (points.length < 2) return "list";
+  const first = points[0];
+  const sameSpot = points.every((p) => haversineDistance(first, p) * 1000 <= SAME_SPOT_METERS);
+  return sameSpot ? "list" : "zoom";
+}
+
+/** Marker colours by kind of food, so the map is colourful and the colour means something. */
+export const CUISINE_COLORS = {
+  italian: "#ff8a3d", // pizza, Italian, pasta
+  meat: "#e5484d", // meat, burgers, grill, shawarma
+  asian: "#8e6ce8", // Japanese, Thai, Chinese, Indian...
+  cafe: "#f5b82e", // cafés, bakeries, desserts, breakfast
+  fish: "#3f8fe0", // fish and seafood
+  chef: "#2fb38a", // chef, Israeli, Mediterranean, traditional home cooking
+  bar: "#e2559a", // bars, bistros, wine, delis
+  other: "#7a7488",
+} as const;
+
+const CUISINE_WORDS: [keyof typeof CUISINE_COLORS, string[]][] = [
+  ["italian", ["פיצ", "איטלק", "פסטה", "pizza", "italian"]],
+  ["meat", ["בשר", "המבורגר", "בורגר", "גריל", "שווארמ", "שוארמ", "קבב", "שיפוד", "סטייק", "אסאדו", "אוכל רחוב",
+    "סנדוויצ", "כריך", "בגט", "שניצל", "צ'יקן", "ארגנטינ", "ברזיל", "עוף", "רוטיסרי", "נקניק", "דיינר", "אמריקא", "מקסיק", "לטיני",
+    "burger", "meat", "steak", "grill", "street"]],
+  ["asian", ["יפני", "סושי", "תאילנד", "סיני", "הודי", "אסי", "וייטנאמ", "קוריאנ", "ראמן", "asian", "japan", "sushi", "thai"]],
+  ["cafe", ["קפה", "מאפ", "קונדיטור", "פטיסרי", "קינוח", "גלידה", "ממתק", "בוקר", "ברנץ", "חביתה", "חביתות", "בורקס",
+    "בייגל", "סלט", "cafe", "coffee", "bakery", "dessert", "brunch"]],
+  ["fish", ["דג", "פירות ים", "fish", "seafood"]],
+  ["chef", ["שף", "ישראל", "ים-תיכונ", "ים תיכונ", "מזרח", "ביתי", "חומוס", "פלאפל", "סביח", "בוכרי", "תימנ", "עיראק",
+    "מרוקא", "טוניס", "טריפוליט", "לוב", "טורק", "בלקנ", "בולגר", "יווני", "רוסי", "ערבי", "שמי", "כורד", "פרסי", "גאורג", "chef", "israeli", "mediterranean"]],
+  ["bar", ["בר ", "בר-", "ברסרי", "ביסטרו", "צרפת", "יין", "גסטרופאב", "פאב", "קוקטייל", "מעדני", "bistro", "wine", "bar"]],
+];
+
+export function cuisineColor(cuisine: string | null | undefined): string {
+  const text = (cuisine ?? "").toLowerCase().trim();
+  if (!text) return CUISINE_COLORS.other;
+  if (text === "בר") return CUISINE_COLORS.bar;
+  for (const [group, words] of CUISINE_WORDS) {
+    if (words.some((w) => text.includes(w))) return CUISINE_COLORS[group];
+  }
+  return CUISINE_COLORS.other;
 }
