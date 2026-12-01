@@ -56,6 +56,7 @@ export function groupMapPoints(
   restaurants: Restaurant[],
   project: (lat: number, lng: number) => { x: number; y: number },
   selectedId?: string | null,
+  radius = 48,
 ): MapGroup[] {
   const groups: (MapGroup & { x: number; y: number })[] = [];
   for (const r of restaurants) {
@@ -68,7 +69,7 @@ export function groupMapPoints(
         : groups.find(
             (g) =>
               !g.items.some((i) => mapId(i) === selectedId) &&
-              Math.hypot(g.x - p.x, g.y - p.y) < 48,
+              Math.hypot(g.x - p.x, g.y - p.y) < radius,
           );
     if (group) {
       const n = group.items.length;
@@ -156,6 +157,15 @@ export function getRestaurantInstagramUrl(r: Restaurant): string | null {
 
 /** Where the map opens: central Tel Aviv at a zoom where the city fits on a phone. */
 export const MAP_START: { center: [number, number]; zoom: number } = { center: [32.0853, 34.7818], zoom: 13 };
+
+/** Screen-space cluster radius (px) per zoom: pins stay separate sooner. */
+export function clusterRadius(zoom: number): number {
+  // Never below a marker's width (34 px, groups 40 px): closer pins would overlap.
+  if (zoom >= 14) return 36;
+  if (zoom >= 13) return 40;
+  if (zoom >= 12) return 42;
+  return 44;
+}
 
 /** Poster sticker palette; sources get colours by popularity rank so the
  * most common recommenders never share one. */

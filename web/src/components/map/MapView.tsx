@@ -20,8 +20,12 @@ import {
   MAP_START,
   mapId,
   restaurantSources,
+  clusterRadius,
 } from "@/lib/map-discovery";
 import { haversineDistance, type GeoCoords } from "@/lib/geo-utils";
+
+/** Restaurant names appear from this zoom (was 16). */
+const LABEL_ZOOM = 15;
 
 const OSM_ATTRIBUTION =
   '&copy; <a href="https://www.openstreetmap.org/copyright">OpenStreetMap</a> contributors';
@@ -206,6 +210,7 @@ function DiscoveryLayers({
     restaurants,
     (lat, lng) => map.project([lat, lng], map.getZoom()),
     selectedRestaurantId,
+    clusterRadius(map.getZoom()),
   );
 
   useEffect(() => {
@@ -264,20 +269,16 @@ function DiscoveryLayers({
             restaurant.google_places?.place_id || restaurant.name_hebrew,
           );
         const size = cluster ? 40 : 34;
-        const recommender = restaurantSources(restaurant)[0]?.trim();
-        const letter = recommender ? [...recommender][0] : "";
-        // A cluster takes the colour of its most common recommender.
+        // Colour = recommender (a cluster takes its most common one). No letters.
         const tally = new Map<string, number>();
         for (const item of group.items) {
           const first = restaurantSources(item)[0]?.trim();
           if (first) tally.set(first, (tally.get(first) ?? 0) + 1);
         }
-        const lead = cluster
-          ? [...tally.entries()].sort((a, b) => b[1] - a[1])[0]?.[0]
-          : recommender;
+        const lead = [...tally.entries()].sort((a, b) => b[1] - a[1])[0]?.[0];
         const color = (lead && sourceColors?.[lead]) || "#ff6b6b";
         const icon = L.divIcon({
-          html: `<span class="discovery-dot discovery-sticker ${cluster ? "discovery-cluster" : ""} ${selected ? "discovery-selected" : ""} ${saved && !cluster ? "discovery-saved" : ""}" style="background:${color}">${cluster ? group.items.length : letter}</span>`,
+          html: `<span class="discovery-dot discovery-sticker ${cluster ? "discovery-cluster" : ""} ${selected ? "discovery-selected" : ""} ${saved && !cluster ? "discovery-saved" : ""}" style="background:${color}">${cluster ? group.items.length : ""}</span>`,
           className: "discovery-marker",
           iconSize: [size, size],
           iconAnchor: [size / 2, size / 2],
@@ -322,7 +323,7 @@ function DiscoveryLayers({
               },
             }}
           >
-            {!cluster && (selected || map.getZoom() >= 16) && (
+            {!cluster && (selected || map.getZoom() >= LABEL_ZOOM) && (
               <Tooltip
                 permanent
                 direction={selected ? "top" : "bottom"}

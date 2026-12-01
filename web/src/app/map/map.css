@@ -633,45 +633,6 @@
   border: 2.5px solid #1d1a24;
   box-shadow: 0 4px 0 #1d1a2422, 0 6px 14px #0000001a;
 }
-.discovery-chips {
-  display: flex;
-  gap: 6px;
-  margin-top: 8px;
-  pointer-events: auto;
-  overflow-x: auto;
-  padding: 2px 2px 8px;
-  scrollbar-width: none;
-}
-.discovery-chip {
-  flex: 0 0 auto;
-  /* Compact: the row sits over the map, so it should cover as little of it as possible. */
-  width: 36px;
-  height: 32px;
-  border-radius: 10px;
-  border: 2px solid #fff;
-  color: #fff;
-  font-size: 16px;
-  font-weight: 800;
-  line-height: 1;
-  box-shadow: 0 3px 6px #00000038;
-  opacity: 0.92;
-  transition: transform 0.12s;
-}
-.discovery-chip.on {
-  transform: translateY(-2px) scale(1.08);
-  opacity: 1;
-  outline: 2.5px solid #1d1a24;
-  outline-offset: 1px;
-}
-.discovery-chip-all {
-  width: auto;
-  min-width: 48px;
-  padding: 0 12px;
-  background: #1d1a24;
-  font-size: 15px;
-  opacity: 0.5;
-}
-.discovery-chip-all.on { opacity: 1; outline: none; }
 .discovery-scope {
   background: #fffaf0e6;
   border-color: #d9c9a3;
@@ -687,6 +648,7 @@
 
 /* Stickers: rounded squares, white edge, soft drop shadow. */
 .discovery-dot.discovery-sticker {
+  background: #ff6b6b;
   width: 34px;
   height: 34px;
   border: 2.5px solid #fff;
@@ -702,10 +664,11 @@
   position: relative;
   width: 40px;
   height: 40px;
+  background: #1d1a24;
   border: 2.5px solid #fff;
   border-radius: 12px;
   font-size: 16px;
-  box-shadow: 4px -4px 0 -1px #1d1a24, 0 5px 8px #00000040;
+  box-shadow: 4px -4px 0 -1px #5b5668, 0 5px 8px #00000040;
 }
 .discovery-dot.discovery-selected {
   outline: 3px solid #1d1a24;
