@@ -1,10 +1,11 @@
 'use client';
 
 import Link from 'next/link';
-import { Settings, Info, ChevronLeft } from 'lucide-react';
+import { Settings, Info, ChevronLeft, MapPin } from 'lucide-react';
 import { PageLayout } from '@/components/layout';
 
 const menuItems = [
+  { icon: MapPin, label: 'איפה אתה? לפי שכונות', href: '/areas' },
   { icon: Info, label: 'מקורות מידע', href: '/data-sources' },
   {
     icon: Settings,
