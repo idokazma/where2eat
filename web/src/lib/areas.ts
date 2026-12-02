@@ -35,7 +35,7 @@ export const TEL_AVIV_AREAS: Center[] = [
   { slug: "sea-front", name: "החוף והירקון", hint: "טיילת, הירקון, מלונות", lat: 32.076, lng: 34.767 },
   { slug: "port", name: "הנמל והצפון", hint: "נמל תל אביב, דיזנגוף צפון", lat: 32.0975, lng: 34.775 },
   { slug: "sarona-gabirol", name: "שרונה ואבן גבירול", hint: "שרונה, הקריה, אבן גבירול", lat: 32.0745, lng: 34.785 },
-  { slug: "begin-kirya", name: "בגין והדרום-מזרח", hint: "דרך בגין, שכונת התקווה, שינקין", lat: 32.073, lng: 34.793 },
+  { slug: "begin-kirya", name: "בגין והדרום-מזרח", hint: "דרך בגין, יגאל אלון, הקריה", lat: 32.073, lng: 34.793 },
   { slug: "ramat-aviv", name: "רמת אביב", hint: "רמת אביב, נוה אביבים", lat: 32.119, lng: 34.7975 },
   { slug: "north-tlv", name: "צפון תל אביב", hint: "צהלה, אפקה, נווה שרת", lat: 32.1215, lng: 34.83 },
 ];
@@ -46,8 +46,18 @@ export const MIN_PLACES = 3;
 
 const TEL_AVIV_NAMES = new Set(["תל אביב", "תל אביב-יפו", "יפו", "תל אביב יפו", "tel aviv", "tel aviv-yafo", "jaffa"]);
 
+/** Spellings of one city that the data uses interchangeably. */
+const CITY_ALIASES: Record<string, string> = {
+  "פרדס חנה-כרכור": "פרדס חנה",
+  "פרדס חנה כרכור": "פרדס חנה",
+  "מודיעין מכבים רעות": "מודיעין",
+  "מודיעין-מכבים-רעות": "מודיעין",
+  "אפולה": "עפולה",
+};
+
 export function normalizeCity(city?: string | null): string {
-  return (city || "").replace(/[״"]/g, "").replace(/\s+/g, " ").trim();
+  const clean = (city || "").replace(/[״"]/g, "").replace(/\s+/g, " ").trim();
+  return CITY_ALIASES[clean] ?? clean;
 }
 
 export function isTelAviv(city?: string | null): boolean {
@@ -69,14 +79,11 @@ export function telAvivAreaSlug(r: Restaurant): string | null {
   return best && best.km <= MAX_KM ? best.slug : null;
 }
 
-/** Other cities that get their own tile once they hold enough places. */
-export const BIG_CITIES = ["ירושלים", "חיפה", "הרצליה", "ראשון לציון"];
-
 export const REST_SLUG = "elsewhere";
 
 /**
- * Build the area list: Tel Aviv neighborhoods, one tile per big city, and a
- * single tile for everything else. Areas below MIN_PLACES are hidden, except
+ * Build the area list: Tel Aviv neighborhoods, one tile per city with at least
+ * MIN_PLACES places (biggest first), and a single tile for everything else. Areas below MIN_PLACES are hidden, except
  * that their places fall into the Tel Aviv city tile or "elsewhere".
  */
 export function buildAreas(all: Restaurant[]): Area[] {
@@ -92,12 +99,14 @@ export function buildAreas(all: Restaurant[]): Area[] {
   const byArea = new Map<string, Restaurant[]>();
   const push = (slug: string, r: Restaurant) =>
     byArea.set(slug, [...(byArea.get(slug) || []), r]);
+  // Cities are kept apart from the Tel Aviv neighbourhood slugs (one of which is "city-center").
+  const byCity = new Map<string, Restaurant[]>();
   for (const r of listed) {
     const city = normalizeCity(r.location?.city);
     if (isTelAviv(city)) {
       push(telAvivAreaSlug(r) ?? "tel-aviv-other", r);
-    } else if (BIG_CITIES.includes(city)) {
-      push(`city-${city}`, r);
+    } else if (city) {
+      byCity.set(city, [...(byCity.get(city) || []), r]);
     } else {
       push(REST_SLUG, r);
     }
@@ -114,8 +123,11 @@ export function buildAreas(all: Restaurant[]): Area[] {
   if (leftovers.length >= MIN_PLACES)
     areas.push({ slug: "tel-aviv-other", name: "שאר תל אביב", hint: "מקומות מחוץ לאזורים למעלה", kind: "neighborhood", restaurants: leftovers });
   const rest: Restaurant[] = [...(leftovers.length < MIN_PLACES ? leftovers : [])];
-  for (const city of BIG_CITIES) {
-    const list = byArea.get(`city-${city}`) || [];
+  // Every other city with enough places gets its own tile, biggest first.
+  const cities = [...byCity.entries()].sort(
+    (a, b) => b[1].length - a[1].length || a[0].localeCompare(b[0], "he"),
+  );
+  for (const [city, list] of cities) {
     if (list.length >= MIN_PLACES)
       areas.push({ slug: `city-${city}`, name: city, kind: "city", restaurants: list });
     else rest.push(...list);
