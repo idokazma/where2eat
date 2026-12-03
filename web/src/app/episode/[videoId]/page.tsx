@@ -14,6 +14,7 @@ import {
   MapPin,
   Star,
   ExternalLink,
+  Newspaper,
 } from 'lucide-react';
 import { PageLayout } from '@/components/layout';
 import { MentionLevelBadge } from '@/components/restaurant/MentionLevelBadge';
@@ -21,6 +22,7 @@ import { RestaurantCardNew } from '@/components/restaurant/RestaurantCardNew';
 import { fetchEpisodeDetail } from '@/lib/api/episodes';
 import { getRestaurantImage } from '@/lib/images';
 import { getCuisineGradient } from '@/lib/images';
+import { isArticleId } from '@/lib/source';
 import type { EpisodeDetail, EpisodeMention, Restaurant } from '@/types/restaurant';
 
 function ExpandableRestaurantItem({
@@ -168,7 +170,9 @@ function mentionToRestaurant(mention: EpisodeMention, episode: EpisodeDetail['ep
     published_at: episode.published_at || null,
     episode_info: {
       video_id: mention.video_id || episode.video_id,
-      video_url: `https://www.youtube.com/watch?v=${mention.video_id || episode.video_id}`,
+      video_url: isArticleId(episode.video_id) && episode.video_url
+        ? episode.video_url
+        : `https://www.youtube.com/watch?v=${mention.video_id || episode.video_id}`,
       language: 'he',
       analysis_date: episode.published_at || undefined,
       published_at: episode.published_at || undefined,
@@ -234,6 +238,8 @@ export default function EpisodeDetailPage() {
   }
 
   const { episode, mentions } = data;
+  const isArticle = isArticleId(episode.video_id);
+  const sourceUrl = isArticle ? episode.video_url : `https://www.youtube.com/watch?v=${videoId}`;
   const date = episode.published_at
     ? new Date(episode.published_at).toLocaleDateString('he-IL', {
         day: 'numeric',
@@ -249,6 +255,21 @@ export default function EpisodeDetailPage() {
       showBottomNav
          >
       {/* Hero */}
+      {isArticle ? (
+        <a
+          href={sourceUrl}
+          target="_blank"
+          rel="noopener noreferrer"
+          className="block px-4 py-6 bg-[var(--color-gold)] border-b-[2.5px] border-[var(--color-ink)] text-[var(--color-ink)]"
+          data-testid="article-hero"
+        >
+          <span className="inline-flex items-center gap-1.5 text-xs font-black uppercase tracking-wide">
+            <Newspaper className="w-4 h-4" />
+            כתבה · {episode.channel_name}
+          </span>
+          <span className="block mt-2 text-sm font-bold underline underline-offset-2">לקריאת הכתבה במקור ↗</span>
+        </a>
+      ) : (
       <div className="relative aspect-video bg-[var(--color-ink-faint)]">
         {episode.thumbnail_url && (
           <Image
@@ -272,6 +293,7 @@ export default function EpisodeDetailPage() {
           </div>
         </a>
       </div>
+      )}
 
       <div className="px-4 py-4">
         {/* Episode info */}
@@ -315,7 +337,7 @@ export default function EpisodeDetailPage() {
           <section className="mb-6">
             <h2 className="flex items-center gap-2 font-bold text-[var(--color-ink)] mb-3">
               <UtensilsCrossed className="w-5 h-5 text-emerald-600" />
-              נטעם בפרק
+              {isArticle ? 'נטעם בכתבה' : 'נטעם בפרק'}
             </h2>
             <div className="space-y-2">
               {mentions.tasted.map((m) => (
@@ -335,7 +357,7 @@ export default function EpisodeDetailPage() {
           <section className="mb-6">
             <h2 className="flex items-center gap-2 font-bold text-[var(--color-ink)] mb-3">
               <MessageCircle className="w-5 h-5 text-sky-600" />
-              הוזכר בפרק
+              {isArticle ? 'הוזכר בכתבה' : 'הוזכר בפרק'}
             </h2>
             <div className="space-y-2">
               {mentions.mentioned.map((m) => (
@@ -379,16 +401,16 @@ export default function EpisodeDetailPage() {
           </section>
         )}
 
-        {/* YouTube link */}
+        {/* Source link */}
         <div className="text-center pt-4 border-t border-[var(--color-border)]">
           <a
-            href={`https://www.youtube.com/watch?v=${videoId}`}
+            href={sourceUrl}
             target="_blank"
             rel="noopener noreferrer"
             className="inline-flex items-center gap-2 text-sm text-[var(--color-accent)] hover:underline"
           >
             <ExternalLink className="w-4 h-4" />
-            צפה בפרק המלא ביוטיוב
+            {isArticle ? 'קרא את הכתבה המלאה' : 'צפה בפרק המלא ביוטיוב'}
           </a>
         </div>
       </div>

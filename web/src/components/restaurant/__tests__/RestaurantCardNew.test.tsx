@@ -90,4 +90,18 @@ describe('RestaurantCardNew', () => {
     // Cuisine type appears in meta items
     expect(screen.getByText('Italian')).toBeInTheDocument();
   });
+
+  it('links an article review as a written source, not a video slide', () => {
+    const restaurant = createMockRestaurant({
+      episode_info: { video_id: 'yt1', video_url: 'https://www.youtube.com/watch?v=yt1', channel_name: 'פודקאסט' },
+      mentions: [
+        { id: 'm1', video_id: 'yt1', youtube_url: 'https://www.youtube.com/watch?v=yt1&t=10s', channel_name: 'פודקאסט', episode_title: 'פרק', timestamp_seconds: 10 },
+        { id: 'm2', video_id: 'article-a1', youtube_url: 'https://www.mako.co.il/a.htm', channel_name: 'mako Eats', episode_title: 'ביקורת', timestamp_seconds: null },
+      ],
+    } as never);
+    renderWithProviders(<RestaurantCardNew restaurant={restaurant} />);
+    const link = screen.getByRole('link', { name: /כתבה · mako Eats/ });
+    expect(link).toHaveAttribute('href', 'https://www.mako.co.il/a.htm');
+    expect(screen.queryByText(/צפה · mako Eats/)).not.toBeInTheDocument();
+  });
 });

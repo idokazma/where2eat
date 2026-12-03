@@ -28,6 +28,7 @@ import { PhotoGallery } from '@/components/restaurant/PhotoGallery';
 import { normalizeStatus, getPriceDisplay, normalizeMenuItems } from '@/lib/data-normalizer';
 import { YouTubeEmbed } from '@/components/restaurant/YouTubeEmbed';
 import { mentionQuote } from '@/lib/stories';
+import { isArticleUrl } from '@/lib/source';
 
 // Removed: now using getPriceDisplay from data-normalizer
 
@@ -171,6 +172,7 @@ export default function RestaurantDetailPage() {
   // its own creator attribution and quote; the venue's own primary review is
   // shown above and excluded here.
   const primaryVideoId = restaurant.episode_info?.video_id;
+  const primaryIsArticle = isArticleUrl(restaurant.episode_info?.video_url);
   const additionalReviews = (restaurant.mentions || []).filter(
     (m) => m.video_id && m.video_id !== primaryVideoId && m.verdict !== 'reference_only'
   );
@@ -356,7 +358,7 @@ export default function RestaurantDetailPage() {
         )}
 
         {/* Embedded YouTube player */}
-        {restaurant.episode_info?.video_url && (
+        {restaurant.episode_info?.video_url && !primaryIsArticle && (
           <YouTubeEmbed
             videoUrl={restaurant.episode_info.video_url}
             timestampSeconds={restaurant.mention_timestamp_seconds}
@@ -376,7 +378,7 @@ export default function RestaurantDetailPage() {
                 href={`/episode/${restaurant.episode_info.video_id}`}
                 className="text-sm text-[var(--color-accent)] hover:underline"
               >
-                צפה בכל הפרק ←
+                {primaryIsArticle ? 'לכתבה ←' : 'צפה בכל הפרק ←'}
               </Link>
             )}
             {restaurant.episode_info?.channel_name && (
@@ -391,7 +393,7 @@ export default function RestaurantDetailPage() {
         {(restaurant.engaging_quote || restaurant.host_quotes?.[0] || restaurant.host_comments) && (
           <div className="p-4 rounded-xl bg-[var(--color-gold-subtle)] border-2 border-dashed border-[var(--color-ink)]">
             <h2 className="text-sm font-medium text-[var(--color-ink-muted)] mb-2">
-              מה המארח אמר
+              {primaryIsArticle ? 'מה נכתב' : 'מה המארח אמר'}
             </h2>
             <p className="text-[var(--color-ink)] leading-relaxed text-[15px]">
               &ldquo;{restaurant.engaging_quote || restaurant.host_quotes?.[0] || restaurant.host_comments}&rdquo;
@@ -431,7 +433,7 @@ export default function RestaurantDetailPage() {
                         rel="noopener noreferrer"
                         className="text-sm text-[var(--color-accent)] hover:underline mr-auto"
                       >
-                        צפה{mention.timestamp_display ? ` · ${mention.timestamp_display}` : ''} ←
+                        {isArticleUrl(mention.youtube_url) ? 'קרא' : 'צפה'}{mention.timestamp_display ? ` · ${mention.timestamp_display}` : ''} ←
                       </a>
                     )}
                   </div>

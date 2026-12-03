@@ -12,6 +12,7 @@ import { getMapPreviewImage } from "@/lib/map-discovery";
 import { haversineDistance, type GeoCoords } from "@/lib/geo-utils";
 import { getPhotoProxyUrl, getStoredPhotoUrls, looksLikeLogo, validPhotos } from "@/lib/images";
 import { config } from "@/lib/config";
+import { isArticleId } from "@/lib/source";
 
 export interface StorySlide {
   /** The restaurant record this mention belongs to (a merged duplicate may differ). */
@@ -75,7 +76,8 @@ export function storySlides(r: Restaurant): StorySlide[] {
   const seen = new Set<string>();
   const slides: StorySlide[] = [];
   for (const m of r.mentions ?? []) {
-    if (!m.video_id) continue;
+    // Stories play video moments; article sources have none.
+    if (!m.video_id || isArticleId(m.video_id)) continue;
     const key = `${m.video_id}@${m.timestamp_seconds ?? ""}`;
     if (seen.has(key)) continue;
     seen.add(key);
@@ -88,7 +90,7 @@ export function storySlides(r: Restaurant): StorySlide[] {
       episodeTitle: m.episode_title ?? null,
     });
   }
-  if (!slides.length && r.episode_info?.video_id) {
+  if (!slides.length && r.episode_info?.video_id && !isArticleId(r.episode_info.video_id)) {
     slides.push({
       restaurantId: r.id!,
       videoId: r.episode_info.video_id,

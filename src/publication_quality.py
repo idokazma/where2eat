@@ -40,7 +40,19 @@ def _number(value):
     return type(value) in (int, float) and math.isfinite(value) and value >= 0
 
 
-def publication_issues(restaurants, segments, video_id, asset_root=None):
+ARTICLE_PREFIX = 'article-'
+
+
+def is_article_source(video_id):
+    """Article sources use an `article-` id and carry text, not a timed transcript."""
+    return isinstance(video_id, str) and video_id.startswith(ARTICLE_PREFIX)
+
+
+def _squash(text):
+    return re.sub(r'\s+', ' ', text or '').strip()
+
+
+def publication_issues(restaurants, segments, video_id, asset_root=None, article_text=None):
     """Return all blockers before *any* episode/restaurant write.
 
     Metadata is an auditable reviewer assertion, not automated proof of identity,
@@ -83,7 +95,16 @@ def publication_issues(restaurants, segments, video_id, asset_root=None):
             time = {}
         timestamp = row.get('timestamp') or {}
         seconds = row.get('mention_timestamp_seconds', timestamp.get('seconds') if isinstance(timestamp, dict) else None)
-        if not _number(seconds) or not valid_segments or seconds > duration:
+        if is_article_source(video_id):
+            # No timeline: the reviewer-checked quote must be in the article text itself.
+            quote = time.get('quote')
+            if (time.get('kind') != 'article' or time.get('video_id') != video_id
+                    or time.get('all_occurrences_reviewed') is not True):
+                errors.append('discussion_not_reviewed')
+            elif (not isinstance(article_text, str) or not isinstance(quote, str)
+                  or len(quote.strip()) < 8 or _squash(quote) not in _squash(article_text)):
+                errors.append('discussion_quote_not_in_article')
+        elif not _number(seconds) or not valid_segments or seconds > duration:
             errors.append('timestamp_missing_or_out_of_range')
         elif (time.get('kind') != 'discussion' or time.get('selected_seconds') != seconds
               or time.get('video_id') != video_id or not time.get('all_occurrences_reviewed') is True):
