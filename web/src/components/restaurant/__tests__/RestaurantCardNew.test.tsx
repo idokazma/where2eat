@@ -104,4 +104,38 @@ describe('RestaurantCardNew', () => {
     expect(link).toHaveAttribute('href', 'https://www.mako.co.il/a.htm');
     expect(screen.queryByText(/צפה · mako Eats/)).not.toBeInTheDocument();
   });
+  it('does not call a non-YouTube video link an article', () => {
+    const restaurant = createMockRestaurant({
+      episode_info: { video_id: 'yt1', video_url: 'https://www.youtube.com/watch?v=yt1', channel_name: 'פודקאסט' },
+      mentions: [
+        { id: 'm1', video_id: 'ig1', youtube_url: 'https://www.instagram.com/reel/ig1/', channel_name: 'אינסטגרם', episode_title: 'ריל', timestamp_seconds: null },
+      ],
+    } as never);
+    renderWithProviders(<RestaurantCardNew restaurant={restaurant} />);
+    expect(screen.queryByTestId('article-sources')).not.toBeInTheDocument();
+    expect(screen.queryByText(/כתבה ·/)).not.toBeInTheDocument();
+  });
+
+  it('names the outlet once when an article is the main source', () => {
+    const restaurant = createMockRestaurant({
+      episode_info: { video_id: 'article-a1', video_url: 'https://www.mako.co.il/a.htm', channel_name: 'mako Eats', title: 'ביקורת' },
+      mention_timestamp_seconds: null,
+      mentions: [
+        { id: 'm2', video_id: 'article-a1', youtube_url: 'https://www.mako.co.il/a.htm', channel_name: 'mako Eats', episode_title: 'ביקורת', timestamp_seconds: null },
+      ],
+    } as never);
+    renderWithProviders(<RestaurantCardNew restaurant={restaurant} />);
+    expect(screen.getAllByText(/mako Eats/)).toHaveLength(1);
+    expect(screen.getByRole('link', { name: /כתבה · mako Eats/ })).toHaveAttribute('href', 'https://www.mako.co.il/a.htm');
+  });
+
+  it('links the article when it is the main source and has no mention row', () => {
+    const restaurant = createMockRestaurant({
+      episode_info: { video_id: 'article-a1', video_url: 'https://www.mako.co.il/a.htm', channel_name: 'mako Eats', title: 'ביקורת' },
+      mention_timestamp_seconds: null,
+      mentions: [],
+    } as never);
+    renderWithProviders(<RestaurantCardNew restaurant={restaurant} />);
+    expect(screen.getByRole('link', { name: /כתבה · mako Eats/ })).toHaveAttribute('href', 'https://www.mako.co.il/a.htm');
+  });
 });

@@ -28,7 +28,7 @@ import { PhotoGallery } from '@/components/restaurant/PhotoGallery';
 import { normalizeStatus, getPriceDisplay, normalizeMenuItems } from '@/lib/data-normalizer';
 import { YouTubeEmbed } from '@/components/restaurant/YouTubeEmbed';
 import { mentionQuote } from '@/lib/stories';
-import { isArticleUrl } from '@/lib/source';
+import { isArticleId } from '@/lib/source';
 
 // Removed: now using getPriceDisplay from data-normalizer
 
@@ -172,7 +172,7 @@ export default function RestaurantDetailPage() {
   // its own creator attribution and quote; the venue's own primary review is
   // shown above and excluded here.
   const primaryVideoId = restaurant.episode_info?.video_id;
-  const primaryIsArticle = isArticleUrl(restaurant.episode_info?.video_url);
+  const primaryIsArticle = isArticleId(restaurant.episode_info?.video_id);
   const additionalReviews = (restaurant.mentions || []).filter(
     (m) => m.video_id && m.video_id !== primaryVideoId && m.verdict !== 'reference_only'
   );
@@ -433,7 +433,7 @@ export default function RestaurantDetailPage() {
                         rel="noopener noreferrer"
                         className="text-sm text-[var(--color-accent)] hover:underline mr-auto"
                       >
-                        {isArticleUrl(mention.youtube_url) ? 'קרא' : 'צפה'}{mention.timestamp_display ? ` · ${mention.timestamp_display}` : ''} ←
+                        {isArticleId(mention.video_id) ? 'קרא' : 'צפה'}{mention.timestamp_display ? ` · ${mention.timestamp_display}` : ''} ←
                       </a>
                     )}
                   </div>

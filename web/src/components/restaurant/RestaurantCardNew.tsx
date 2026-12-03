@@ -12,7 +12,7 @@ import { useFavorites } from '@/contexts/favorites-context';
 import { normalizeHostOpinion, getPriceDisplay } from '@/lib/data-normalizer';
 import { getTimedYouTubeUrl } from '@/lib/youtube';
 import { getYouTubeEmbedUrl } from '@/lib/youtube-embed';
-import { isArticleUrl } from '@/lib/source';
+import { isArticleId } from '@/lib/source';
 
 interface RestaurantCardNewProps {
   restaurant: Restaurant;
@@ -80,10 +80,21 @@ export function RestaurantCardNew({
 
   const videoUrl = restaurant.episode_info?.video_url;
   const channelName = restaurant.episode_info?.channel_name;
-  const articleMentions = (restaurant.mentions ?? []).filter((m) => m.youtube_url && isArticleUrl(m.youtube_url));
+  // Written sources (article reviews) are listed as links, not played. When the main
+  // source is an article it is named only there, not again in the creator line.
+  const primaryIsArticle = isArticleId(restaurant.episode_info?.video_id);
+  const articleMentions = (restaurant.mentions ?? []).filter((m) => m.youtube_url && isArticleId(m.video_id));
+  if (primaryIsArticle && videoUrl && !articleMentions.some((m) => m.video_id === restaurant.episode_info?.video_id)) {
+    articleMentions.unshift({
+      video_id: restaurant.episode_info?.video_id,
+      youtube_url: videoUrl,
+      channel_name: channelName,
+      episode_title: restaurant.episode_info?.title,
+    } as (typeof articleMentions)[number]);
+  }
   const embedUrl = videoUrl ? getYouTubeEmbedUrl(videoUrl, restaurant.mention_timestamp_seconds) : null;
   const extraMentions = (restaurant.mentions ?? []).filter(
-    (m) => m.youtube_url && !isArticleUrl(m.youtube_url) && !(m.video_id === restaurant.episode_info?.video_id && (m.timestamp_seconds ?? null) === (restaurant.mention_timestamp_seconds ?? null))
+    (m) => m.youtube_url && !isArticleId(m.video_id) && !(m.video_id === restaurant.episode_info?.video_id && (m.timestamp_seconds ?? null) === (restaurant.mention_timestamp_seconds ?? null))
   );
 
   const [emblaRef, emblaApi] = useEmblaCarousel({
@@ -299,15 +310,15 @@ export function RestaurantCardNew({
         )}
 
         {/* Creator + episode date + new badge */}
-        {(channelName || formattedDate) && (
+        {((channelName && !primaryIsArticle) || formattedDate) && (
           <div className="flex items-center gap-1.5 text-xs text-[var(--color-ink-muted)] mt-0.5">
-            {channelName && (
+            {channelName && !primaryIsArticle && (
               <span className="flex items-center gap-1 font-medium text-[var(--color-ink)]">
-                {isArticleUrl(videoUrl) ? <Newspaper className="w-3.5 h-3.5 text-[var(--color-accent)]" /> : <Youtube className="w-3.5 h-3.5 text-[var(--color-accent)]" />}
+                <Youtube className="w-3.5 h-3.5 text-[var(--color-accent)]" />
                 {channelName}
               </span>
             )}
-            {channelName && formattedDate && <span>·</span>}
+            {channelName && !primaryIsArticle && formattedDate && <span>·</span>}
             {formattedDate && (
               <>
                 <Calendar className="w-3 h-3" />
