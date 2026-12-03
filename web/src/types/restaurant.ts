@@ -213,6 +213,8 @@ export interface EpisodeSummary {
   published_at?: string;
   episode_summary?: string;
   thumbnail_url?: string;
+  /** Source link: the YouTube video, or the article for article sources. */
+  video_url?: string;
   add_to_page_count: number;
   reference_only_count: number;
   tasted_count: number;

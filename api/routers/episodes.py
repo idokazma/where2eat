@@ -51,8 +51,10 @@ def _get_sqlite_db():
     return None
 
 
-def _youtube_thumbnail(video_id: str) -> str:
-    """Get YouTube video thumbnail URL."""
+def _youtube_thumbnail(video_id: str):
+    """Get YouTube video thumbnail URL (articles have no video cover)."""
+    if video_id.startswith('article-'):
+        return None
     return f"https://img.youtube.com/vi/{video_id}/hqdefault.jpg"
 
 
@@ -82,6 +84,7 @@ async def list_episodes(
             published_at=ep.get('published_at'),
             episode_summary=ep.get('episode_summary'),
             thumbnail_url=_youtube_thumbnail(ep['video_id']),
+            video_url=ep.get('video_url'),
             add_to_page_count=ep.get('add_to_page_count', 0),
             reference_only_count=ep.get('reference_only_count', 0),
             tasted_count=ep.get('tasted_count', 0),
@@ -118,6 +121,7 @@ async def get_episode_detail(video_id: str):
         published_at=episode_data.get('published_at'),
         episode_summary=episode_data.get('episode_summary'),
         thumbnail_url=_youtube_thumbnail(video_id),
+        video_url=episode_data.get('video_url'),
         add_to_page_count=episode_data.get('add_to_page_count', 0),
         reference_only_count=episode_data.get('reference_only_count', 0),
         tasted_count=episode_data.get('tasted_count', 0),
@@ -208,11 +212,20 @@ async def seed_extraction(extraction: Dict[str, Any] = Body(...), user: dict = D
     if not video_id:
         raise HTTPException(status_code=400, detail="Missing episode.video_id")
 
+    from publication_quality import is_article_source
+    if is_article_source(video_id):
+        url = ep.get('video_url') or ''
+        if (not url.startswith('https://') or 'youtu' in url
+                or not isinstance(extraction.get('article_text'), str)):
+            raise HTTPException(status_code=400, detail="Article source needs an https episode.video_url and article_text")
+        extraction.setdefault('transcript_segments', [])
+
     # Fail before create_episode or the destructive replacement of old mentions.
     from publication_quality import publication_issues
     blockers = publication_issues(
         extraction.get('restaurants', []), extraction.get('transcript_segments', []),
         video_id, _get_data_directory() / 'venue_images',
+        article_text=extraction.get('article_text'),
     )
     if blockers:
         raise HTTPException(status_code=422, detail={'message': 'Publication review required', 'blockers': blockers})

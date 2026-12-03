@@ -623,3 +623,17 @@ describe("home position", () => {
     expect(takeHomePosition(st, 31 * 60 * 1000)).toBeNull();
   });
 });
+
+describe("storySlides with article sources", () => {
+  it("never makes a playable slide from an article mention", () => {
+    const r = {
+      id: "a", name_hebrew: "מקום",
+      episode_info: { video_id: "yt1", channel_name: "מקור" },
+      mentions: [
+        { id: "1", video_id: "yt1", timestamp_seconds: 5, channel_name: "מקור" },
+        { id: "2", video_id: "article-a1", timestamp_seconds: null, channel_name: "mako Eats" },
+      ],
+    } as never;
+    expect(storySlides(r).map((s) => s.videoId)).toEqual(["yt1"]);
+  });
+});
