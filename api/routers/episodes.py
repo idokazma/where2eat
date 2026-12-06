@@ -76,6 +76,28 @@ def _is_numbered_podcast(ep: Dict[str, Any]) -> bool:
     return PODCAST_NAME in (ep.get('channel_name') or '') or PODCAST_NAME in (ep.get('title') or '')
 
 
+_SIGNED_PHOTO_HOSTS = ('maps.googleapis.com', 'googleusercontent.com')
+
+
+def _article_cover(mentions: List[Dict[str, Any]]) -> Optional[str]:
+    """Cover for an article episode: a stored photo of a place it reviews.
+
+    Article photos are never used (docs/ARTICLE-SOURCES.md). Places on the page
+    only (not mention-only rows), our own stored copies first, then other direct
+    https links. Signed Google photo links expire and are skipped.
+    """
+    candidates = []
+    for m in mentions:
+        url = m.get('image_url') or ''
+        if m.get('verdict') == 'reference_only' or not url.startswith('https://'):
+            continue
+        if any(host in url for host in _SIGNED_PHOTO_HOSTS):
+            continue
+        candidates.append(url)
+    own = [u for u in candidates if '/api/venue-images/' in u]
+    return (own or candidates or [None])[0]
+
+
 def _youtube_thumbnail(video_id: str):
     """Get YouTube video thumbnail URL (articles have no video cover)."""
     if video_id.startswith('article-'):
@@ -108,7 +130,10 @@ async def list_episodes(
             channel_name=ep.get('channel_name'),
             published_at=ep.get('published_at'),
             episode_summary=ep.get('episode_summary'),
-            thumbnail_url=_youtube_thumbnail(ep['video_id']),
+            thumbnail_url=(
+                _article_cover(db.get_episode_mentions(ep['video_id']))
+                if ep['video_id'].startswith('article-') else _youtube_thumbnail(ep['video_id'])
+            ),
             video_url=ep.get('video_url'),
             add_to_page_count=ep.get('add_to_page_count', 0),
             reference_only_count=ep.get('reference_only_count', 0),
@@ -153,6 +178,9 @@ async def get_episode_detail(video_id: str):
 
     resolved_video_id = episode_data['video_id']
 
+    # Get all mentions for this episode
+    mentions = db.get_episode_mentions(resolved_video_id)
+
     episode_summary = EpisodeSummary(
         id=episode_data['id'],
         video_id=episode_data['video_id'],
@@ -160,16 +188,16 @@ async def get_episode_detail(video_id: str):
         channel_name=episode_data.get('channel_name'),
         published_at=episode_data.get('published_at'),
         episode_summary=episode_data.get('episode_summary'),
-        thumbnail_url=_youtube_thumbnail(resolved_video_id),
+        thumbnail_url=(
+            _article_cover(mentions)
+            if resolved_video_id.startswith('article-') else _youtube_thumbnail(resolved_video_id)
+        ),
         video_url=episode_data.get('video_url'),
         add_to_page_count=episode_data.get('add_to_page_count', 0),
         reference_only_count=episode_data.get('reference_only_count', 0),
         tasted_count=episode_data.get('tasted_count', 0),
         mentioned_count=episode_data.get('mentioned_count', 0),
     )
-
-    # Get all mentions for this episode
-    mentions = db.get_episode_mentions(resolved_video_id)
 
     # Group by mention level
     tasted = []
