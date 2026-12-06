@@ -77,6 +77,7 @@ class EpisodeSummary(BaseModel):
     published_at: Optional[str] = None
     episode_summary: Optional[str] = None
     thumbnail_url: Optional[str] = None
+    video_url: Optional[str] = None
     add_to_page_count: int = 0
     reference_only_count: int = 0
     tasted_count: int = 0

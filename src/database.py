@@ -801,7 +801,7 @@ class Database:
                 if not video_url and md.get('video_id'):
                     video_url = f"https://www.youtube.com/watch?v={md['video_id']}"
                 ts = md.get('timestamp_seconds')
-                if video_url and ts is not None:
+                if video_url and ts is not None and 'youtu' in video_url:
                     separator = '&' if '?' in video_url else '?'
                     md['youtube_url'] = f"{video_url}{separator}t={int(ts)}s"
                 else:
@@ -1002,7 +1002,7 @@ class Database:
                     ts = md.get('timestamp_seconds')
                     md['youtube_url'] = (
                         f"{video_url}&t={int(ts)}s"
-                        if video_url and ts is not None else video_url
+                        if video_url and ts is not None and 'youtu' in video_url else video_url
                     )
                     mentions_by_id.setdefault(rid, []).append(md)
                 for restaurant in restaurants:
@@ -2439,7 +2439,7 @@ class Database:
             cursor.execute('''
                 SELECT
                     e.id, e.video_id, e.title, e.channel_name, e.published_at,
-                    e.episode_summary,
+                    e.episode_summary, e.video_url,
                     SUM(CASE WHEN em.verdict = 'add_to_page' THEN 1 ELSE 0 END) as add_to_page_count,
                     SUM(CASE WHEN em.verdict = 'reference_only' THEN 1 ELSE 0 END) as reference_only_count,
                     SUM(CASE WHEN em.mention_level = 'נטעם' THEN 1 ELSE 0 END) as tasted_count,

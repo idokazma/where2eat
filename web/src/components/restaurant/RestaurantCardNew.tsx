@@ -3,7 +3,7 @@
 import { useState, useCallback, useEffect } from 'react';
 import Image from 'next/image';
 import useEmblaCarousel from 'embla-carousel-react';
-import { Heart, Star, Play, MapPin, ExternalLink, Camera, Calendar, ChevronLeft, Instagram, Youtube } from 'lucide-react';
+import { Heart, Star, Play, MapPin, ExternalLink, Camera, Calendar, ChevronLeft, Instagram, Youtube, Newspaper } from 'lucide-react';
 import { Restaurant } from '@/types/restaurant';
 import { EpisodeBadge } from './EpisodeBadge';
 import { MentionLevelBadge } from './MentionLevelBadge';
@@ -12,6 +12,7 @@ import { useFavorites } from '@/contexts/favorites-context';
 import { normalizeHostOpinion, getPriceDisplay } from '@/lib/data-normalizer';
 import { getTimedYouTubeUrl } from '@/lib/youtube';
 import { getYouTubeEmbedUrl } from '@/lib/youtube-embed';
+import { isArticleId } from '@/lib/source';
 
 interface RestaurantCardNewProps {
   restaurant: Restaurant;
@@ -79,9 +80,21 @@ export function RestaurantCardNew({
 
   const videoUrl = restaurant.episode_info?.video_url;
   const channelName = restaurant.episode_info?.channel_name;
+  // Written sources (article reviews) are listed as links, not played. When the main
+  // source is an article it is named only there, not again in the creator line.
+  const primaryIsArticle = isArticleId(restaurant.episode_info?.video_id);
+  const articleMentions = (restaurant.mentions ?? []).filter((m) => m.youtube_url && isArticleId(m.video_id));
+  if (primaryIsArticle && videoUrl && !articleMentions.some((m) => m.video_id === restaurant.episode_info?.video_id)) {
+    articleMentions.unshift({
+      video_id: restaurant.episode_info?.video_id,
+      youtube_url: videoUrl,
+      channel_name: channelName,
+      episode_title: restaurant.episode_info?.title,
+    } as (typeof articleMentions)[number]);
+  }
   const embedUrl = videoUrl ? getYouTubeEmbedUrl(videoUrl, restaurant.mention_timestamp_seconds) : null;
   const extraMentions = (restaurant.mentions ?? []).filter(
-    (m) => m.youtube_url && !(m.video_id === restaurant.episode_info?.video_id && (m.timestamp_seconds ?? null) === (restaurant.mention_timestamp_seconds ?? null))
+    (m) => m.youtube_url && !isArticleId(m.video_id) && !(m.video_id === restaurant.episode_info?.video_id && (m.timestamp_seconds ?? null) === (restaurant.mention_timestamp_seconds ?? null))
   );
 
   const [emblaRef, emblaApi] = useEmblaCarousel({
@@ -297,15 +310,15 @@ export function RestaurantCardNew({
         )}
 
         {/* Creator + episode date + new badge */}
-        {(channelName || formattedDate) && (
+        {((channelName && !primaryIsArticle) || formattedDate) && (
           <div className="flex items-center gap-1.5 text-xs text-[var(--color-ink-muted)] mt-0.5">
-            {channelName && (
+            {channelName && !primaryIsArticle && (
               <span className="flex items-center gap-1 font-medium text-[var(--color-ink)]">
                 <Youtube className="w-3.5 h-3.5 text-[var(--color-accent)]" />
                 {channelName}
               </span>
             )}
-            {channelName && formattedDate && <span>·</span>}
+            {channelName && !primaryIsArticle && formattedDate && <span>·</span>}
             {formattedDate && (
               <>
                 <Calendar className="w-3 h-3" />
@@ -317,6 +330,25 @@ export function RestaurantCardNew({
                 חדש
               </span>
             )}
+          </div>
+        )}
+
+        {/* Written sources that are not video (article reviews) */}
+        {articleMentions.length > 0 && (
+          <div className="flex flex-col gap-1 mt-1" data-testid="article-sources">
+            {articleMentions.map((m, i) => (
+              <a
+                key={`${m.video_id}-${i}`}
+                href={m.youtube_url ?? undefined}
+                target="_blank"
+                rel="noopener noreferrer"
+                onClick={(e) => e.stopPropagation()}
+                className="inline-flex items-center gap-1.5 text-xs font-medium text-[var(--color-accent)] hover:underline"
+              >
+                <Newspaper className="w-3.5 h-3.5" />
+                כתבה · {m.channel_name || 'עיתון'}{m.episode_title ? ` · ${m.episode_title}` : ''} ↗
+              </a>
+            ))}
           </div>
         )}
 

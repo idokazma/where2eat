@@ -988,18 +988,23 @@ function StoryView({
   // Sideways pages are photos. The review (best source first) stays on the story.
   const primary = story.slides[0] ?? null;
   const primaryQuote = primary ? quoteFor(story, primary) : null;
-  // A story rebuilt after scrolling away reopens on the photo the viewer had reached.
-  // Scroll only the photo strip: scrollIntoView would also scroll the vertical feed
-  // and pull the viewer back to this story while it is still off-screen. A relative
-  // move works whichever sign the browser gives scrollLeft in right-to-left strips.
+  // Put the strip on the photo the viewer is on (the first one for a new place) when it
+  // appears, when its photos change (a photo count arrives, a backup is hidden) and when
+  // the place comes into view. Browsers disagree on where a right-to-left strip starts,
+  // and Safari can leave it at the far end (the last photo) after photos are added, so
+  // this never relies on the starting position. Only the strip moves: scrollIntoView
+  // would also scroll the vertical feed. A relative move works whichever sign the
+  // browser gives scrollLeft in right-to-left strips.
   useEffect(() => {
     const root = framesRef.current;
     const target = root?.querySelector<HTMLElement>(`[data-slide="${slideIndex}"]`);
-    if (!root || !target || slideIndex === 0) return;
-    root.scrollLeft += target.getBoundingClientRect().left - root.getBoundingClientRect().left;
-    // Only on mount: later slide changes come from the viewer's own scrolling.
+    if (!root || !target) return;
+    const delta = target.getBoundingClientRect().left - root.getBoundingClientRect().left;
+    if (Math.abs(delta) < 2) return;
+    root.scrollTo?.({ left: root.scrollLeft + delta, behavior: "instant" as ScrollBehavior });
+    // Not on every slide change: those come from the viewer's taps or autoplay.
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, []);
+  }, [n, visibleKey, active]);
   // Which photo is in view, from intersection rather than scrollLeft: browsers
   // disagree on the sign of scrollLeft in right-to-left scrollers.
   useEffect(() => {

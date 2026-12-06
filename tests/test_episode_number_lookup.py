@@ -95,3 +95,60 @@ def test_ambiguous_number_404s(monkeypatch):
     app = FastAPI()
     app.include_router(episodes.router)
     assert TestClient(app).get('/api/episodes/50').status_code == 404
+
+
+@pytest.mark.parametrize('title', [
+    'הכי טוב בעיר #2',
+    'סיור חומוסיות חלק 2',
+    'טופ 2',
+])
+def test_trailing_number_that_is_not_an_episode_number_does_not_match(monkeypatch, title):
+    # Only "פרק N" or "מדברים מהבטן N" at the end is an episode number.
+    db = Mock()
+    db.get_episodes_with_mention_counts.return_value = [_ep('vidC1234567', title)]
+    monkeypatch.setattr(episodes, '_get_sqlite_db', lambda: db)
+    app = FastAPI()
+    app.include_router(episodes.router)
+    assert TestClient(app).get('/api/episodes/2').status_code == 404
+
+
+def test_numeric_url_keeps_source_link(client):
+    tc, db = client
+    db.get_episodes_with_mention_counts.return_value[0]['video_url'] = 'https://www.youtube.com/watch?v=yzgNbXnB7k0'
+    assert tc.get('/api/episodes/176').json()['episode']['video_url'] == 'https://www.youtube.com/watch?v=yzgNbXnB7k0'
+
+
+def test_parak_number_at_the_start_of_the_title_resolves(monkeypatch):
+    db = Mock()
+    db.get_episodes_with_mention_counts.return_value = [
+        _ep('vidD1234567', 'פרק 149 - מדברים מהבטן: מהדורת מעמד #2'),
+    ]
+    db.get_episode_mentions.return_value = []
+    monkeypatch.setattr(episodes, '_get_sqlite_db', lambda: db)
+    app = FastAPI()
+    app.include_router(episodes.router)
+    tc = TestClient(app)
+    assert tc.get('/api/episodes/149').json()['episode']['video_id'] == 'vidD1234567'
+    assert tc.get('/api/episodes/2').status_code == 404
+
+
+def test_numbers_only_resolve_for_the_numbered_podcast(monkeypatch):
+    # Another channel's series part ("פרק 2") is not podcast episode 2.
+    other = _ep('vidE1234567', 'פרק 2 - השניצלים הכי גדולים בתל אביב')
+    other['channel_name'] = 'גיל הראל'
+    db = Mock()
+    db.get_episodes_with_mention_counts.return_value = [other]
+    monkeypatch.setattr(episodes, '_get_sqlite_db', lambda: db)
+    app = FastAPI()
+    app.include_router(episodes.router)
+    assert TestClient(app).get('/api/episodes/2').status_code == 404
+
+
+def test_podcast_number_followed_by_a_subtitle_resolves(monkeypatch):
+    db = Mock()
+    db.get_episodes_with_mention_counts.return_value = [_ep('vidF1234567', 'מדברים מהבטן 148 - מהדורת ממ"ד')]
+    db.get_episode_mentions.return_value = []
+    monkeypatch.setattr(episodes, '_get_sqlite_db', lambda: db)
+    app = FastAPI()
+    app.include_router(episodes.router)
+    assert TestClient(app).get('/api/episodes/148').json()['episode']['video_id'] == 'vidF1234567'
