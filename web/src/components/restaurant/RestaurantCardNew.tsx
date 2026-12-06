@@ -13,6 +13,7 @@ import { normalizeHostOpinion, getPriceDisplay } from '@/lib/data-normalizer';
 import { getTimedYouTubeUrl } from '@/lib/youtube';
 import { getYouTubeEmbedUrl } from '@/lib/youtube-embed';
 import { isArticleId } from '@/lib/source';
+import { episodeDateLabel } from '@/lib/relative-date';
 
 interface RestaurantCardNewProps {
   restaurant: Restaurant;
@@ -193,11 +194,9 @@ export function RestaurantCardNew({
     metaItems.push(priceDisplay);
   }
 
-  // Format episode date
+  // Episode date: how long ago up to a month ("לפני 3 ימים"), the date after that.
   const episodeDate = restaurant.published_at || restaurant.episode_info?.published_at || restaurant.episode_info?.analysis_date;
-  const formattedDate = episodeDate
-    ? new Date(episodeDate).toLocaleDateString('he-IL', { day: 'numeric', month: 'short', year: 'numeric' })
-    : null;
+  const formattedDate = episodeDateLabel(episodeDate);
 
   // Extract episode number from video URL if available
   const getEpisodeNumber = (): number | undefined => {
