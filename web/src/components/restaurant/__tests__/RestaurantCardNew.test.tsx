@@ -138,4 +138,25 @@ describe('RestaurantCardNew', () => {
     renderWithProviders(<RestaurantCardNew restaurant={restaurant} />);
     expect(screen.getByRole('link', { name: /כתבה · mako Eats/ })).toHaveAttribute('href', 'https://www.mako.co.il/a.htm');
   });
+  describe('episode date', () => {
+    beforeEach(() => {
+      jest.useFakeTimers();
+      jest.setSystemTime(new Date(2026, 11, 6, 12, 0, 0));
+    });
+    afterEach(() => jest.useRealTimers());
+
+    it('says how long ago when it is under a month', () => {
+      const restaurant = createMockRestaurant({ published_at: new Date(2026, 11, 3, 12).toISOString() } as never);
+      renderWithProviders(<RestaurantCardNew restaurant={restaurant} />);
+      expect(screen.getByText('לפני 3 ימים')).toBeInTheDocument();
+    });
+
+    it('shows the date when it is over a month old', () => {
+      const old = new Date(2026, 8, 1, 12).toISOString();
+      const restaurant = createMockRestaurant({ published_at: old } as never);
+      renderWithProviders(<RestaurantCardNew restaurant={restaurant} />);
+      expect(screen.getByText(new Date(old).toLocaleDateString('he-IL', { day: 'numeric', month: 'short', year: 'numeric' }))).toBeInTheDocument();
+      expect(screen.queryByText(/^לפני /)).not.toBeInTheDocument();
+    });
+  });
 });
