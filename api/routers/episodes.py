@@ -6,6 +6,7 @@ Serves episode data with mention-level grouping (נטעם/הוזכר/reference_o
 import logging
 import os
 import json
+import re
 import uuid
 from pathlib import Path
 from typing import Optional, Dict, Any, List
@@ -49,6 +50,30 @@ def _get_sqlite_db():
     except Exception as e:
         print(f"Warning: Could not open SQLite database: {e}")
     return None
+
+
+# The podcast's numbered titles: "מדברים מהבטן 176", "מדברים מהבטן 148 - ...",
+# "... | מדברים מהבטן, פרק 136" and "פרק 149 - מדברים מהבטן: ...".
+PODCAST_NAME = "מדברים מהבטן"
+_PARAK_NUMBER = re.compile(r"(?<!\w)פרק[\s:#.-]*(\d+)(?!\d)")
+_PODCAST_NUMBER = re.compile(r"מדברים מהבטן[\s,:#.-]*(\d+)(?!\d)")
+
+
+def _episode_number_from_title(title: Optional[str]) -> Optional[int]:
+    """Podcast episode number: "פרק N" or "מדברים מהבטן N" anywhere in the title.
+
+    Other numbers do not count ("חלק 2", "#2", "בוגרשוב 41", "דצמבר 2026",
+    "מוכרים כבר 72 שנה").
+    """
+    if not title:
+        return None
+    match = _PARAK_NUMBER.search(title) or _PODCAST_NUMBER.search(title)
+    return int(match.group(1)) if match else None
+
+
+def _is_numbered_podcast(ep: Dict[str, Any]) -> bool:
+    """Old numbered URLs belong to "מדברים מהבטן"; other channels' series parts do not count."""
+    return PODCAST_NAME in (ep.get('channel_name') or '') or PODCAST_NAME in (ep.get('title') or '')
 
 
 def _youtube_thumbnail(video_id: str):
@@ -110,8 +135,23 @@ async def get_episode_detail(video_id: str):
     episodes = db.get_episodes_with_mention_counts()
     episode_data = next((ep for ep in episodes if ep['video_id'] == video_id), None)
 
+    # Backwards compatibility: /api/episodes/176 (and the matching
+    # /episode/176 site URLs) resolve by the episode number in the title.
+    # Exact video_id match above always wins; a number is only a fallback
+    # and must match exactly one episode.
+    if not episode_data and video_id.isascii() and video_id.isdigit():
+        wanted = int(video_id)
+        matches = [
+            ep for ep in episodes
+            if _is_numbered_podcast(ep) and _episode_number_from_title(ep.get('title')) == wanted
+        ]
+        if len(matches) == 1:
+            episode_data = matches[0]
+
     if not episode_data:
         raise HTTPException(status_code=404, detail=f"Episode {video_id} not found")
+
+    resolved_video_id = episode_data['video_id']
 
     episode_summary = EpisodeSummary(
         id=episode_data['id'],
@@ -120,7 +160,7 @@ async def get_episode_detail(video_id: str):
         channel_name=episode_data.get('channel_name'),
         published_at=episode_data.get('published_at'),
         episode_summary=episode_data.get('episode_summary'),
-        thumbnail_url=_youtube_thumbnail(video_id),
+        thumbnail_url=_youtube_thumbnail(resolved_video_id),
         video_url=episode_data.get('video_url'),
         add_to_page_count=episode_data.get('add_to_page_count', 0),
         reference_only_count=episode_data.get('reference_only_count', 0),
@@ -129,7 +169,7 @@ async def get_episode_detail(video_id: str):
     )
 
     # Get all mentions for this episode
-    mentions = db.get_episode_mentions(video_id)
+    mentions = db.get_episode_mentions(resolved_video_id)
 
     # Group by mention level
     tasted = []
