@@ -6,7 +6,10 @@ Serves episode data with mention-level grouping (נטעם/הוזכר/reference_o
 import logging
 import os
 import json
+import re
 import uuid
+import urllib.request
+from functools import lru_cache
 from pathlib import Path
 from typing import Optional, Dict, Any, List
 
@@ -51,10 +54,27 @@ def _get_sqlite_db():
     return None
 
 
-def _youtube_thumbnail(video_id: str):
-    """Get YouTube video thumbnail URL (articles have no video cover)."""
-    if video_id.startswith('article-'):
+@lru_cache(maxsize=256)
+def _article_og_image(video_url):
+    """Cover image for an article episode: the page's og:image (cached, best effort)."""
+    if not video_url or not video_url.startswith('https://'):
         return None
+    try:
+        req = urllib.request.Request(video_url, headers={'User-Agent': 'Mozilla/5.0 where2eat-thumbnail'})
+        with urllib.request.urlopen(req, timeout=3) as resp:
+            html = resp.read(300_000).decode('utf-8', 'ignore')
+    except Exception:
+        return None
+    m = (re.search(r'<meta[^>]+property=["\']og:image["\'][^>]+content=["\']([^"\']+)', html, re.I)
+         or re.search(r'<meta[^>]+content=["\']([^"\']+)["\'][^>]+property=["\']og:image["\']', html, re.I))
+    url = m.group(1).strip() if m else None
+    return url if url and url.startswith('https://') else None
+
+
+def _youtube_thumbnail(video_id: str, video_url=None):
+    """Episode cover: YouTube thumbnail, or the article's og:image for article-* episodes."""
+    if video_id.startswith('article-'):
+        return _article_og_image(video_url)
     return f"https://img.youtube.com/vi/{video_id}/hqdefault.jpg"
 
 
@@ -83,7 +103,7 @@ async def list_episodes(
             channel_name=ep.get('channel_name'),
             published_at=ep.get('published_at'),
             episode_summary=ep.get('episode_summary'),
-            thumbnail_url=_youtube_thumbnail(ep['video_id']),
+            thumbnail_url=_youtube_thumbnail(ep['video_id'], ep.get('video_url')),
             video_url=ep.get('video_url'),
             add_to_page_count=ep.get('add_to_page_count', 0),
             reference_only_count=ep.get('reference_only_count', 0),
@@ -120,7 +140,7 @@ async def get_episode_detail(video_id: str):
         channel_name=episode_data.get('channel_name'),
         published_at=episode_data.get('published_at'),
         episode_summary=episode_data.get('episode_summary'),
-        thumbnail_url=_youtube_thumbnail(video_id),
+        thumbnail_url=_youtube_thumbnail(video_id, episode_data.get('video_url')),
         video_url=episode_data.get('video_url'),
         add_to_page_count=episode_data.get('add_to_page_count', 0),
         reference_only_count=episode_data.get('reference_only_count', 0),
