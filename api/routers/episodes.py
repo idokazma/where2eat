@@ -407,7 +407,6 @@ async def seed_extraction(extraction: Dict[str, Any] = Body(...), user: dict = D
                 def _map_status(s):
                     return {'open':'פתוח','new':'חדש','closed':'נסגר'}.get(s, s)
 
-                import json as _json
                 is_hidden = verdict == 'reference_only'
                 # Truthful photo provenance travels with the curated image, so
                 # the site can label who the photo actually belongs to.
@@ -426,8 +425,8 @@ async def seed_extraction(extraction: Dict[str, Any] = Body(...), user: dict = D
                     price_range=_map_price(r.get('price_range', '')),
                     host_opinion=_map_opinion(r.get('host_opinion', '')),
                     host_comments=r.get('host_comments'),
-                    menu_items=_json.dumps(r.get('dishes_mentioned', []), ensure_ascii=False) if r.get('dishes_mentioned') else None,
-                    special_features=_json.dumps(r.get('special_features', []), ensure_ascii=False) if r.get('special_features') else None,
+                    menu_items=r.get('dishes_mentioned') or [],
+                    special_features=r.get('special_features') or [],
                     mention_context=r.get('mention_context'),
                     mention_timestamp=timestamp.get('seconds'),
                     google_place_id=gp.get('place_id'),
