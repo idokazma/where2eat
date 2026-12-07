@@ -44,7 +44,7 @@ function ExpandableRestaurantItem({
     : null;
 
   return (
-    <div className="rounded-xl border-2 border-[var(--color-ink)] overflow-hidden bg-[var(--color-surface-elevated)] shadow-[2.5px_2.5px_0_var(--color-ink)]">
+    <div className="rounded-xl border-2 border-[var(--color-ink)] overflow-hidden bg-[var(--color-surface-elevated)]">
       {/* Compact row — always visible */}
       <button
         onClick={() => setExpanded(!expanded)}
@@ -260,7 +260,7 @@ export default function EpisodeDetailPage() {
           href={sourceUrl}
           target="_blank"
           rel="noopener noreferrer"
-          className="block px-4 py-6 bg-[var(--color-gold)] border-b-[2.5px] border-[var(--color-ink)] text-[var(--color-ink)]"
+          className="block px-4 py-6 bg-[var(--color-accent-subtle)] border-b-[2.5px] border-[var(--color-ink)] text-[var(--color-ink)]"
           data-testid="article-hero"
         >
           <span className="inline-flex items-center gap-1.5 text-xs font-black uppercase tracking-wide">
@@ -288,7 +288,7 @@ export default function EpisodeDetailPage() {
           rel="noopener noreferrer"
           className="absolute inset-0 flex items-center justify-center bg-black/30 hover:bg-black/40 transition-colors"
         >
-          <div className="w-16 h-16 rounded-full bg-[var(--color-gold)] border-[2.5px] border-[var(--color-ink)] shadow-[3px_3px_0_var(--color-ink)] flex items-center justify-center">
+          <div className="w-16 h-16 rounded-full bg-[var(--color-accent-subtle)] border-[2.5px] border-[var(--color-ink)] flex items-center justify-center">
             <Play className="w-8 h-8 text-[var(--color-ink)] ml-1" />
           </div>
         </a>

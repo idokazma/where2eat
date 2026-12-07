@@ -263,7 +263,12 @@ export function HomePageNew() {
   }
 
   return (
-    <PageLayout showHeader showBottomNav showSearch={false}>
+    <PageLayout
+      showHeader
+      showBottomNav
+      showSearch={false}
+      headerRightContent={<span className="count-pill" aria-label="מספר מסעדות">{allRestaurants.length}</span>}
+    >
       {/* Episode story circles: the top of the main screen, Instagram-style */}
       <EpisodeCircles restaurants={allRestaurants} />
 
@@ -276,11 +281,12 @@ export function HomePageNew() {
           <div className="relative">
             <Search className="absolute right-3 top-1/2 -translate-y-1/2 w-4 h-4 text-[var(--color-ink-subtle)]" />
             <input
+              id="search"
               type="text"
               placeholder="חיפוש מסעדה..."
               value={searchQuery}
               onChange={(e) => setSearchQuery(e.target.value)}
-              className="w-full pr-9 pl-4 py-2.5 bg-[var(--color-surface-elevated)] border-2 border-[var(--color-ink)] rounded-xl shadow-[2.5px_2.5px_0_var(--color-ink)] text-sm text-[var(--color-ink)] placeholder:text-[var(--color-ink-subtle)] focus:outline-none focus:ring-2 focus:ring-[var(--color-accent)]"
+              className="w-full pr-9 pl-4 py-2.5 bg-[var(--color-surface-elevated)] border-2 border-[var(--color-ink)] rounded-xl text-sm text-[var(--color-ink)] placeholder:text-[var(--color-ink-subtle)] focus:outline-none focus:ring-2 focus:ring-[var(--color-accent)]"
             />
           </div>
         </div>
@@ -313,8 +319,8 @@ export function HomePageNew() {
                 onClick={handleShuffle}
                 className={`flex items-center gap-1.5 px-3 py-1.5 text-sm font-medium transition-colors ${
                   shuffleSeed !== null
-                    ? 'bg-[var(--color-accent)] text-[var(--color-on-accent)] rounded-r-none rounded-l-full border-2 border-[var(--color-ink)] shadow-[2.5px_2.5px_0_var(--color-ink)]'
-                    : 'bg-[var(--color-surface-elevated)] text-[var(--color-ink)] border-2 border-[var(--color-ink)] rounded-full shadow-[2.5px_2.5px_0_var(--color-ink)] font-bold'
+                    ? 'bg-[var(--color-accent)] text-[var(--color-on-accent)] rounded-r-none rounded-l-full border-2 border-[var(--color-ink)]'
+                    : 'bg-[var(--color-surface-elevated)] text-[var(--color-ink)] border-2 border-[var(--color-ink)] rounded-full font-bold'
                 }`}
               >
                 <Shuffle className="w-3.5 h-3.5" />
@@ -323,7 +329,7 @@ export function HomePageNew() {
               {shuffleSeed !== null && (
                 <button
                   onClick={() => setShuffleSeed(null)}
-                  className="flex items-center px-2 py-1.5 bg-[var(--color-accent)] text-[var(--color-on-accent)] rounded-l-none rounded-r-full border-2 border-r-0 border-[var(--color-ink)] shadow-[2.5px_2.5px_0_var(--color-ink)]"
+                  className="flex items-center px-2 py-1.5 bg-[var(--color-accent)] text-[var(--color-on-accent)] rounded-l-none rounded-r-full border-2 border-r-0 border-[var(--color-ink)]"
                 >
                   <X className="w-3.5 h-3.5" />
                 </button>

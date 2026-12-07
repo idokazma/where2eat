@@ -2,8 +2,7 @@
 
 import { usePathname } from 'next/navigation';
 import Link from 'next/link';
-import { Home, Map, Heart, Menu, PlayCircle } from 'lucide-react';
-import { useFavorites } from '@/contexts/favorites-context';
+import { Home, Heart, Map, MapPinned, PlayCircle } from 'lucide-react';
 import { useLanguage } from '@/contexts/LanguageContext';
 
 interface NavItem {
@@ -16,15 +15,20 @@ interface NavItem {
 
 export function BottomNav() {
   const pathname = usePathname();
-  const { favorites } = useFavorites();
   const { language } = useLanguage();
 
   const navItems: NavItem[] = [
     {
-      href: '/home',
+      href: '/',
       label: 'Home',
       labelHe: 'בית',
       icon: <Home className="w-6 h-6" />,
+    },
+    {
+      href: '/areas',
+      label: 'Areas',
+      labelHe: 'אזורים',
+      icon: <MapPinned className="w-6 h-6" />,
     },
     {
       href: '/map',
@@ -33,9 +37,9 @@ export function BottomNav() {
       icon: <Map className="w-6 h-6" />,
     },
     {
-      href: '/episodes',
-      label: 'Episodes',
-      labelHe: 'פרקים',
+      href: '/stories',
+      label: 'Stories',
+      labelHe: 'סטוריז',
       icon: <PlayCircle className="w-6 h-6" />,
     },
     {
@@ -43,19 +47,13 @@ export function BottomNav() {
       label: 'Saved',
       labelHe: 'שמורים',
       icon: <Heart className="w-6 h-6" />,
-      badge: undefined,
-    },
-    {
-      href: '/more',
-      label: 'More',
-      labelHe: 'עוד',
-      icon: <Menu className="w-6 h-6" />,
     },
   ];
 
   const isActive = (href: string) => {
+    // The home page is served at "/" and at "/home".
     if (href === '/') {
-      return pathname === '/';
+      return pathname === '/' || pathname === '/home';
     }
     return pathname.startsWith(href);
   };
@@ -67,6 +65,7 @@ export function BottomNav() {
           key={item.href}
           href={item.href}
           className={`bottom-nav-item ${isActive(item.href) ? 'active' : ''}`}
+          aria-current={isActive(item.href) ? 'page' : undefined}
         >
           <span className="relative">
             {item.icon}

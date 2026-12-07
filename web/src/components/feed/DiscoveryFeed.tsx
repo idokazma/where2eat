@@ -123,7 +123,7 @@ export function DiscoveryFeed({
         {headerActions}
         <button
           onClick={toggleCompact}
-          className="flex items-center gap-1.5 px-3 py-1.5 rounded-full text-xs font-bold transition-all bg-[var(--color-surface-elevated)] border-2 border-[var(--color-ink)] text-[var(--color-ink)] shadow-[2.5px_2.5px_0_var(--color-ink)] active:shadow-none active:translate-x-[2px] active:translate-y-[2px]"
+          className="flex items-center gap-1.5 px-3 py-1.5 rounded-full text-xs font-bold transition-all bg-[var(--color-surface-elevated)] border-2 border-[var(--color-ink)] text-[var(--color-ink)]"
           aria-label={isCompact ? 'תצוגת כרטיסים' : 'תצוגה קומפקטית'}
         >
           {isCompact ? (

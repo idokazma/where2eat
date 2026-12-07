@@ -1,12 +1,12 @@
 /* Location-ordered stories (stage A). Scoped to .stories-app. */
 .stories-app {
-  --st-ink: #13201f;
-  --st-cream: #faf3de;
-  --st-paper: #fffdf6;
-  --st-teal: #0e8388;
-  --st-sun: #f2b90c;
-  --st-coral: #ff5a3c;
-  --st-muted: #5f695c;
+  --st-ink: #07122e;
+  --st-cream: #eef3ff;
+  --st-paper: #ffffff;
+  --st-teal: #0b3fa8;
+  --st-sun: #5b74b0;
+  --st-coral: #0b3fa8;
+  --st-muted: #5b74b0;
   --st-shadow: 3px 3px 0 var(--st-ink);
   position: fixed;
   inset: 0;

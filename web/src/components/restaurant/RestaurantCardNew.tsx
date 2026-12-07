@@ -74,6 +74,7 @@ export function RestaurantCardNew({
   className = '',
   imageUrl,
 }: RestaurantCardNewProps) {
+  const isCompactCard = variant === 'compact';
   const { isFavorite, addFavorite, removeFavorite } = useFavorites();
   const [imageError, setImageError] = useState(false);
   const [imageLoading, setImageLoading] = useState(true);
@@ -206,7 +207,7 @@ export function RestaurantCardNew({
 
   const cardContent = (
     <article
-      className={`restaurant-card ${className}`}
+      className={`restaurant-card ${isCompactCard ? 'restaurant-card-compact' : ''} ${className}`}
       onClick={!showVideo ? onTap : undefined}
       role={onTap && !showVideo ? 'button' : undefined}
       tabIndex={onTap && !showVideo ? 0 : undefined}
@@ -242,6 +243,11 @@ export function RestaurantCardNew({
 
         {/* Overlay gradient */}
         <div className="absolute inset-0 overlay-dark" />
+
+        {/* White city tag in the photo corner */}
+        {restaurant.location?.city && !restaurant.is_closing && (
+          <span className="city-tag">{restaurant.location.city}</span>
+        )}
 
         {/* Status badges — top right on image (closed/closing only) */}
         {(!!restaurant.is_closing || restaurant.status === 'closed' || restaurant.status === 'סגור' || restaurant.status === 'closing_soon') && (
@@ -285,6 +291,17 @@ export function RestaurantCardNew({
       </div>
 
       {/* Content Section */}
+      {isCompactCard ? (
+        <div className="restaurant-card-content">
+          <h3 className="restaurant-card-title">
+            {restaurant.name_english || restaurant.name_hebrew || restaurant.google_places?.google_name}
+          </h3>
+          <div className="restaurant-card-sub">
+            {[restaurant.cuisine_type, channelName].filter(Boolean).join(' · ')}
+          </div>
+          {formattedDate && <div className="restaurant-card-date">{formattedDate}</div>}
+        </div>
+      ) : (
       <div className="restaurant-card-content">
         {/* Title + mention level badge */}
         <div className="flex items-center gap-2">
@@ -425,11 +442,12 @@ export function RestaurantCardNew({
           )}
         </div>
       </div>
+      )}
     </article>
   );
 
-  // If no video, render card without carousel wrapper
-  if (!embedUrl) return cardContent;
+  // If no video (or the compact grid tile), render card without carousel wrapper
+  if (!embedUrl || isCompactCard) return cardContent;
 
   // Swipeable card: slide 1 = restaurant card (96% width to peek YouTube), slide 2 = YouTube embed
   return (
