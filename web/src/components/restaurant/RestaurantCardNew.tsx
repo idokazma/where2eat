@@ -297,10 +297,9 @@ export function RestaurantCardNew({
             {restaurant.name_english || restaurant.name_hebrew || restaurant.google_places?.google_name}
           </h3>
           <div className="restaurant-card-sub">
-            {[restaurant.cuisine_type, channelName && !primaryIsArticle ? channelName : null]
-              .filter(Boolean)
-              .join(' · ')}
+            {[restaurant.cuisine_type, channelName].filter(Boolean).join(' · ')}
           </div>
+          {formattedDate && <div className="restaurant-card-date">{formattedDate}</div>}
         </div>
       ) : (
       <div className="restaurant-card-content">

@@ -2,8 +2,7 @@
 
 import { usePathname } from 'next/navigation';
 import Link from 'next/link';
-import { Map, MapPinned, PlayCircle, Search } from 'lucide-react';
-import { useFavorites } from '@/contexts/favorites-context';
+import { Home, Heart, Map, MapPinned, PlayCircle } from 'lucide-react';
 import { useLanguage } from '@/contexts/LanguageContext';
 
 interface NavItem {
@@ -16,10 +15,15 @@ interface NavItem {
 
 export function BottomNav() {
   const pathname = usePathname();
-  const { favorites } = useFavorites();
   const { language } = useLanguage();
 
   const navItems: NavItem[] = [
+    {
+      href: '/',
+      label: 'Home',
+      labelHe: 'בית',
+      icon: <Home className="w-6 h-6" />,
+    },
     {
       href: '/areas',
       label: 'Areas',
@@ -39,16 +43,17 @@ export function BottomNav() {
       icon: <PlayCircle className="w-6 h-6" />,
     },
     {
-      href: '/home#search',
-      label: 'Search',
-      labelHe: 'חיפוש',
-      icon: <Search className="w-6 h-6" />,
+      href: '/saved',
+      label: 'Saved',
+      labelHe: 'שמורים',
+      icon: <Heart className="w-6 h-6" />,
     },
   ];
 
   const isActive = (href: string) => {
+    // The home page is served at "/" and at "/home".
     if (href === '/') {
-      return pathname === '/';
+      return pathname === '/' || pathname === '/home';
     }
     return pathname.startsWith(href);
   };
@@ -60,6 +65,7 @@ export function BottomNav() {
           key={item.href}
           href={item.href}
           className={`bottom-nav-item ${isActive(item.href) ? 'active' : ''}`}
+          aria-current={isActive(item.href) ? 'page' : undefined}
         >
           <span className="relative">
             {item.icon}

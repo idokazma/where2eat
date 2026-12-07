@@ -159,4 +159,31 @@ describe('RestaurantCardNew', () => {
       expect(screen.queryByText(/^לפני /)).not.toBeInTheDocument();
     });
   });
+  describe('compact grid card', () => {
+    beforeEach(() => {
+      jest.useFakeTimers();
+      jest.setSystemTime(new Date(2026, 11, 6, 12, 0, 0));
+    });
+    afterEach(() => jest.useRealTimers());
+
+    it('shows the creator and how long ago', () => {
+      const restaurant = createMockRestaurant({
+        cuisine_type: 'רומני',
+        published_at: new Date(2026, 11, 3, 12).toISOString(),
+        episode_info: { video_id: 'yt1', video_url: 'https://www.youtube.com/watch?v=yt1', channel_name: 'נדב בורנשטיין' },
+      } as never);
+      renderWithProviders(<RestaurantCardNew restaurant={restaurant} variant="compact" />);
+      expect(screen.getByText(/רומני · נדב בורנשטיין/)).toBeInTheDocument();
+      expect(screen.getByText('לפני 3 ימים')).toBeInTheDocument();
+    });
+
+    it('names the outlet when an article is the source', () => {
+      const restaurant = createMockRestaurant({
+        cuisine_type: 'ים תיכוני',
+        episode_info: { video_id: 'article-a1', video_url: 'https://www.mako.co.il/a.htm', channel_name: 'mako Eats' },
+      } as never);
+      renderWithProviders(<RestaurantCardNew restaurant={restaurant} variant="compact" />);
+      expect(screen.getByText(/ים תיכוני · mako Eats/)).toBeInTheDocument();
+    });
+  });
 });
