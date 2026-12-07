@@ -504,7 +504,7 @@ export interface EpisodeCircle {
   channel: string | null;
   /** Episode upload time (ms since epoch), 0 when unknown. */
   publishedAt: number;
-  /** Photo of the first restaurant (in episode order) that has a free image. */
+  /** Photo of a restaurant the title names (its dish), else of the first one in episode order, that has a free image. */
   image: string;
   /** Other free photos from the episode's restaurants, tried in order when `image` fails to load. */
   alternates: string[];
@@ -512,12 +512,6 @@ export interface EpisodeCircle {
   count: number;
 }
 
-/**
- * Episode circles, newest episode first. Uses the same stories the stories screen
- * builds, so a circle never opens an empty screen: only places with a photo and a
- * review in that episode count. A restaurant mentioned in two episodes is in both.
- * Episodes with no story-able restaurant, or fewer than `minRestaurants`, get no circle.
- */
 /**
  * Dish words an episode title can lead with, and the words that make a venue "about" that
  * dish (its name or cuisine). A title such as "כל חומוס מלמיליאן" then gets a hummus venue's
@@ -532,7 +526,8 @@ const COVER_KEYWORDS: { title: RegExp; venue: RegExp }[] = [
   { title: /פלאפל/, venue: /פלאפל|falafel/i },
   { title: /שקשוקה/, venue: /שקשוקה|shakshuk/i },
   { title: /פסטה/, venue: /פסטה|pasta/i },
-  { title: /סטייק|בשר/, venue: /סטייק|בשר|steak|grill|גריל|בשרים/i },
+  // "בשר" only as a word (with a prefix such as ה/ב/ל), so "מבשרת" does not count.
+  { title: /סטייק|(?<![א-ת])(?:ה|ו|ב|ל|וה|מה)?בשר(?:ים)?(?![א-ת])/, venue: /סטייק|בשר|steak|grill|גריל|בשרים/i },
   { title: /קפה|בתי קפה/, venue: /קפה|cafe|coffee/i },
   { title: /גלידה|גלידות/, venue: /גלידה|gelato|ice cream/i },
   { title: /פיתה|פיתות/, venue: /פיתה|pita/i },
@@ -544,6 +539,12 @@ function venueMatchesTitle(title: string, r: Restaurant): boolean {
   return COVER_KEYWORDS.some((k) => k.title.test(title) && k.venue.test(text));
 }
 
+/**
+ * Episode circles, newest episode first. Uses the same stories the stories screen
+ * builds, so a circle never opens an empty screen: only places with a photo and a
+ * review in that episode count. A restaurant mentioned in two episodes is in both.
+ * Episodes with no story-able restaurant, or fewer than `minRestaurants`, get no circle.
+ */
 export function buildEpisodeCircles(restaurants: Restaurant[], { minRestaurants = 1 }: { minRestaurants?: number } = {}): EpisodeCircle[] {
   const { near } = buildStories(restaurants, null);
   const groups = new Map<string, { story: Story; seconds: number }[]>();

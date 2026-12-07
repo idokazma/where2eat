@@ -604,6 +604,16 @@ describe("episode circles", () => {
     expect(buildEpisodeCircles(plain)[0].image).toBe(photo("b"));
   });
 
+  it("matches a dish word only as a word, not inside another word", () => {
+    const title = (t: string) => ({ episode_info: { video_id: "v1", video_url: "", channel_name: "מקור", title: t, published_at: "2026-11-01" } });
+    const pair = (t: string) => [
+      inEp("first", "v1", { ...title(t), name_hebrew: "קפה שכונתי", cuisine_type: "ארוחת בוקר", mention_timestamp_seconds: 10 }),
+      inEp("steak", "v1", { ...title(t), name_hebrew: "הסטייקיה", cuisine_type: "בשרים", mention_timestamp_seconds: 900 }),
+    ];
+    expect(buildEpisodeCircles(pair("סיבוב אוכל במבשרת ציון"))[0].image).toBe(photo("first"));
+    expect(buildEpisodeCircles(pair("הבשר הכי טוב בעיר"))[0].image).toBe(photo("steak"));
+  });
+
   it("can leave out episodes with fewer restaurants than a minimum (single-place Shorts)", () => {
     const list = [inEp("a", "v1"), inEp("b", "v1", { mention_timestamp_seconds: 5 }), inEp("c", "v2")];
     expect(buildEpisodeCircles(list, { minRestaurants: 2 }).map((c) => c.videoId)).toEqual(["v1"]);
