@@ -5,7 +5,7 @@ import { useRouter } from 'next/navigation';
 import { Search, Shuffle, X } from 'lucide-react';
 import { Restaurant, getCoordinates } from '@/types/restaurant';
 import { PageLayout } from '@/components/layout';
-import { LocationFilter, CreatorFilter } from '@/components/filters';
+import { LocationFilter, CreatorFilter, ActiveFilterTags, type ActiveFilterTag } from '@/components/filters';
 import { DiscoveryFeed } from '@/components/feed';
 import { HomeHero } from '@/components/HomeHero';
 import { EpisodeCircles } from '@/components/stories/EpisodeCircles';
@@ -236,7 +236,7 @@ export function HomePageNew() {
     }
   };
 
-  const activeTags: { key: string; label: string; clear: () => void }[] = [];
+  const activeTags: ActiveFilterTag[] = [];
   if (locationFilter.mode === 'nearby') {
     activeTags.push({ key: 'loc', label: 'קרוב אליי', clear: locationFilter.clearLocation });
   } else if (locationFilter.mode === 'manual' && locationFilter.isActive) {
@@ -310,22 +310,7 @@ export function HomePageNew() {
             totalCount={creatorCounts.total}
           />
         </div>
-        {activeTags.length > 0 && (
-          <div className="px-4 pt-1 pb-1 flex flex-wrap gap-2">
-            {activeTags.map((t) => (
-              <button
-                key={t.key}
-                type="button"
-                onClick={t.clear}
-                className="filter-chip selected !py-1 !px-3 text-xs"
-                aria-label={`הסר סינון: ${t.label}`}
-              >
-                <span>{t.label}</span>
-                <X className="w-3.5 h-3.5" />
-              </button>
-            ))}
-          </div>
-        )}
+        <ActiveFilterTags tags={activeTags} />
       </div>
 
       {/* Discovery Feed — progressive render */}

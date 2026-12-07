@@ -186,4 +186,15 @@ describe('RestaurantCardNew', () => {
       expect(screen.getByText(/ים תיכוני · mako Eats/)).toBeInTheDocument();
     });
   });
+  it('keeps the rating away from the city tag (both would sit in the top corner)', () => {
+    const restaurant = createMockRestaurant({
+      location: { city: 'תל אביב-יפו' },
+      rating: { google_rating: 4.3 },
+    } as never);
+    renderWithProviders(<RestaurantCardNew restaurant={restaurant} imageUrl="https://example.com/p.jpg" />);
+    const sticker = screen.getAllByText('4.3').find((el) => el.classList.contains('sticker-badge'));
+    expect(sticker).toBeDefined();
+    expect(sticker!.closest('[data-testid="card-bottom-badges"]')).not.toBeNull();
+    expect(screen.getAllByText('תל אביב-יפו')[0].closest('[data-testid="card-bottom-badges"]')).toBeNull();
+  });
 });
