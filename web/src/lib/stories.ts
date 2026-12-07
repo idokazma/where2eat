@@ -504,12 +504,39 @@ export interface EpisodeCircle {
   channel: string | null;
   /** Episode upload time (ms since epoch), 0 when unknown. */
   publishedAt: number;
-  /** Photo of the first restaurant (in episode order) that has a free image. */
+  /** Photo of a restaurant the title names (its dish), else of the first one in episode order, that has a free image. */
   image: string;
   /** Other free photos from the episode's restaurants, tried in order when `image` fails to load. */
   alternates: string[];
   /** Restaurants in the episode that open as stories. */
   count: number;
+}
+
+/**
+ * Dish words an episode title can lead with, and the words that make a venue "about" that
+ * dish (its name or cuisine). A title such as "כל חומוס מלמיליאן" then gets a hummus venue's
+ * photo as its cover, not whichever venue happens to come up first.
+ */
+const COVER_KEYWORDS: { title: RegExp; venue: RegExp }[] = [
+  { title: /חומוס|חומוסיה/, venue: /חומוס|hummus|humus/i },
+  { title: /שווארמה|שאוורמה|שווארמות/, venue: /שווארמה|שאוורמה|shawarma/i },
+  { title: /המבורגר|סמאש|בורגר/, venue: /המבורגר|בורגר|burger/i },
+  { title: /פיצה|פיצות/, venue: /פיצה|pizza|pizz/i },
+  { title: /סושי/, venue: /סושי|sushi/i },
+  { title: /פלאפל/, venue: /פלאפל|falafel/i },
+  { title: /שקשוקה/, venue: /שקשוקה|shakshuk/i },
+  { title: /פסטה/, venue: /פסטה|pasta/i },
+  // "בשר" only as a word (with a prefix such as ה/ב/ל), so "מבשרת" does not count.
+  { title: /סטייק|(?<![א-ת])(?:ה|ו|ב|ל|וה|מה)?בשר(?:ים)?(?![א-ת])/, venue: /סטייק|בשר|steak|grill|גריל|בשרים/i },
+  { title: /קפה|בתי קפה/, venue: /קפה|cafe|coffee/i },
+  { title: /גלידה|גלידות/, venue: /גלידה|gelato|ice cream/i },
+  { title: /פיתה|פיתות/, venue: /פיתה|pita/i },
+];
+
+/** True when the episode title names a dish that this venue is named for or serves as its cuisine. */
+function venueMatchesTitle(title: string, r: Restaurant): boolean {
+  const text = [r.name_hebrew, r.name_english, r.cuisine_type].filter(Boolean).join(" ");
+  return COVER_KEYWORDS.some((k) => k.title.test(title) && k.venue.test(text));
 }
 
 /**
@@ -553,7 +580,9 @@ export function buildEpisodeCircles(restaurants: Restaurant[], { minRestaurants 
     const isGoogle = (u: string) => { try { return new URL(u).hostname === "lh3.googleusercontent.com"; } catch { return false; } };
     const isOurs = (u: string) => /\/api\/(?:venue-images|place-photos)\/[a-f0-9]{64}\.jpg$/.test(u);
     const isPreview = (u: string) => /lovable|id-preview|screenshot/i.test(u);
-    const all = [...new Set(entries.flatMap(({ story }) => [story.image, ...story.alternates]))].filter((u) => !isPreview(u));
+    // Venues matching the title's dish come first; otherwise the first-mentioned venue leads.
+    const coverOrder = [...entries.filter(({ story }) => venueMatchesTitle(title, story.restaurant)), ...entries.filter(({ story }) => !venueMatchesTitle(title, story.restaurant))];
+    const all = [...new Set(coverOrder.flatMap(({ story }) => [story.image, ...story.alternates]))].filter((u) => !isPreview(u));
     const pool = [...all.filter(isOurs), ...all.filter((u) => !isOurs(u) && !isGoogle(u)), ...all.filter(isGoogle)];
     if (pool.length === 0) continue;
     circles.push({
