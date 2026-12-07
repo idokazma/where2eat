@@ -590,6 +590,20 @@ describe("episode circles", () => {
     expect(circles[0].alternates).toContain(google);
   });
 
+  it("uses the venue the title names as the cover, falling back to the first mentioned", () => {
+    const title = (t: string) => ({ episode_info: { video_id: "v1", video_url: "", channel_name: "מקור", title: t, published_at: "2026-11-01" } });
+    const list = [
+      inEp("burger", "v1", { ...title("כל חומוס מלמיליאן"), name_hebrew: "לאב סטורי", cuisine_type: "המבורגרים", mention_timestamp_seconds: 10 }),
+      inEp("hummus", "v1", { ...title("כל חומוס מלמיליאן"), name_hebrew: "חומוס חמודי", mention_timestamp_seconds: 900 }),
+    ];
+    expect(buildEpisodeCircles(list)[0].image).toBe(photo("hummus"));
+    const plain = [
+      inEp("a", "v1", { ...title("פרק רגיל"), name_hebrew: "חומוס חמודי", mention_timestamp_seconds: 900 }),
+      inEp("b", "v1", { ...title("פרק רגיל"), name_hebrew: "לאב סטורי", mention_timestamp_seconds: 10 }),
+    ];
+    expect(buildEpisodeCircles(plain)[0].image).toBe(photo("b"));
+  });
+
   it("can leave out episodes with fewer restaurants than a minimum (single-place Shorts)", () => {
     const list = [inEp("a", "v1"), inEp("b", "v1", { mention_timestamp_seconds: 5 }), inEp("c", "v2")];
     expect(buildEpisodeCircles(list, { minRestaurants: 2 }).map((c) => c.videoId)).toEqual(["v1"]);
