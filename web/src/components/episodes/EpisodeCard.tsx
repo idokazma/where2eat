@@ -25,7 +25,7 @@ export function EpisodeCard({ episode }: { episode: EpisodeSummary }) {
             // An article with no stored place photo: say what it is instead of a blank box.
             <div
               data-testid="article-cover-placeholder"
-              className="absolute inset-0 flex flex-col items-center justify-center gap-1.5 bg-[var(--color-gold)] text-[var(--color-ink)]"
+              className="absolute inset-0 flex flex-col items-center justify-center gap-1.5 bg-[var(--color-accent-subtle)] text-[var(--color-ink)]"
             >
               <Newspaper className="w-8 h-8" aria-hidden="true" />
               <span className="text-xs font-black">כתבה · {episode.channel_name}</span>
@@ -43,7 +43,7 @@ export function EpisodeCard({ episode }: { episode: EpisodeSummary }) {
           {/* Mention count overlay */}
           <div className="absolute bottom-2 right-2 flex gap-1.5">
             {episode.tasted_count > 0 && (
-              <span className="inline-flex items-center gap-1 text-[11px] font-semibold px-2 py-1 rounded-full bg-[var(--color-gold)] text-[var(--color-ink)] border-2 border-[var(--color-ink)]">
+              <span className="inline-flex items-center gap-1 text-[11px] font-semibold px-2 py-1 rounded-full bg-[var(--color-accent-subtle)] text-[var(--color-ink)] border-2 border-[var(--color-ink)]">
                 <UtensilsCrossed className="w-3 h-3" />
                 {episode.tasted_count}
               </span>

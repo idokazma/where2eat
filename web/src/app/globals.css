@@ -1030,79 +1030,80 @@
 }
 
 /* ============================================
-   STREET POP REDESIGN (C3 · Mediterranean Pop)
-   Palette: teal #0E8388 · sun #F2B90C · coral #FF5A3C
-   ink #13201F on cream #FAF3DE
+   STREET SIGN REDESIGN (שלט רחוב)
+   Palette: white #FFFFFF · cobalt #0B3FA8 · muted blue #5B74B0
+   Reads like an Israeli street sign: white on cobalt, thick outlines,
+   no drop shadows. Fonts unchanged (Heebo for Hebrew, Space Grotesk for Latin).
    ============================================ */
 
 :root {
-  --color-ink: #13201F;
-  --color-ink-muted: #5F695C;
-  --color-ink-subtle: #8B937F;
-  --color-ink-faint: #A8AE9C;
+  --color-ink: #0B3FA8;
+  --color-ink-muted: #5B74B0;
+  --color-ink-subtle: #7F93C2;
+  --color-ink-faint: #A3B1D3;
 
-  --color-paper: #FAF3DE;
-  --color-surface: #F1E9CF;
-  --color-surface-elevated: #FFFDF6;
-  --color-surface-alt: rgba(19, 32, 31, 0.05);
+  --color-paper: #FFFFFF;
+  --color-surface: #EEF3FD;
+  --color-surface-elevated: #FFFFFF;
+  --color-surface-alt: rgba(11, 63, 168, 0.06);
 
-  --color-accent: #0E8388;
-  --color-on-accent: #FFFFFF; /* text on accent surfaces (AA in this theme) */
-  --color-accent-hover: #0A6E72;
-  --color-accent-subtle: #DFF0EC;
-  --color-coral: #FF5A3C;
+  --color-accent: #0B3FA8;
+  --color-on-accent: #FFFFFF; /* text on cobalt surfaces */
+  --color-accent-hover: #093386;
+  --color-accent-subtle: #E6EDFB;
+  --color-coral: #0B3FA8;
 
-  --color-gold: #F2B90C;
-  --color-gold-subtle: #FCF3D0;
+  --color-gold: #5B74B0;
+  --color-gold-subtle: #EEF3FD;
 
   --color-positive: #2F9E62;
   --color-positive-subtle: #E4F4EA;
   --color-negative: #D64545;
   --color-negative-subtle: #FBE7E4;
 
-  --color-border: #E3D8B8;
-  --color-border-strong: #13201F;
+  --color-border: #CBD7F0;
+  --color-border-strong: #0B3FA8;
 
-  /* Street-pop primitives */
+  /* Street-sign primitives: outlines only, no shadows */
   --pop-line: 2.5px solid var(--color-ink);
   --pop-line-sm: 1.5px solid var(--color-ink);
-  --pop-shadow: 5px 5px 0 var(--color-ink);
-  --pop-shadow-sm: 2.5px 2.5px 0 var(--color-ink);
+  --pop-shadow: none;
+  --pop-shadow-sm: none;
 }
 
 [data-theme="dark"], .dark {
-  --color-ink: #F4EFDD;
-  --color-ink-muted: #9AA79B;
-  --color-ink-subtle: #6E7B6E;
-  --color-ink-faint: #55635A;
+  --color-ink: #E8EEFF;
+  --color-ink-muted: #8FA6DA;
+  --color-ink-subtle: #6D84BC;
+  --color-ink-faint: #4F6598;
 
-  --color-paper: #101B1A;
-  --color-surface: #182625;
-  --color-surface-elevated: #1F2E2D;
-  --color-surface-alt: rgba(244, 239, 221, 0.06);
+  --color-paper: #07122E;
+  --color-surface: #0E1D45;
+  --color-surface-elevated: #0B1838;
+  --color-surface-alt: rgba(232, 238, 255, 0.06);
 
-  --color-accent: #2BB7BC;
-  --color-on-accent: #101B1A; /* text on accent surfaces (AA in this theme) */
-  --color-accent-hover: #4ACACF;
-  --color-accent-subtle: #17393B;
-  --color-coral: #FF6B4E;
+  --color-accent: #3A6BE0;
+  --color-on-accent: #FFFFFF;
+  --color-accent-hover: #6A92F0;
+  --color-accent-subtle: #112A63;
+  --color-coral: #3F72E8;
 
-  --color-gold: #F2B90C;
-  --color-gold-subtle: #3A3317;
+  --color-gold: #8FA6DA;
+  --color-gold-subtle: #0E1D45;
 
   --color-positive: #3CC380;
   --color-positive-subtle: #15331F;
   --color-negative: #E65555;
   --color-negative-subtle: #382020;
 
-  --color-border: #2C3D3B;
-  --color-border-strong: #F4EFDD;
+  --color-border: #1E3270;
+  --color-border-strong: #8FA6DA;
 
-  --pop-shadow: 5px 5px 0 #000000;
-  --pop-shadow-sm: 2.5px 2.5px 0 #000000;
+  --pop-shadow: none;
+  --pop-shadow-sm: none;
 }
 
-/* ---------- Header: sticker logo ---------- */
+/* ---------- Header: cobalt wordmark + count pill ---------- */
 .header {
   background: var(--color-paper);
 }
@@ -1110,97 +1111,139 @@
   display: none;
 }
 .header-title {
-  font-family: var(--font-display);
-  font-size: 17px;
-  font-weight: 900;
-  color: var(--color-surface-elevated);
-  background: var(--color-accent);
-  padding: 8px 14px;
-  border-radius: 12px;
-  transform: rotate(-2deg);
-  box-shadow: 3px 3px 0 var(--color-ink);
+  font-family: var(--font-accent);
+  font-size: 24px;
+  font-weight: 700;
+  letter-spacing: -0.02em;
+  text-transform: lowercase;
+  color: var(--color-accent);
+  background: none;
+  padding: 0;
+  border-radius: 0;
+  transform: none;
+  box-shadow: none;
   text-decoration: none;
 }
 [data-theme="dark"] .header-title, .dark .header-title {
-  color: #101B1A;
+  color: var(--color-ink);
+}
+.count-pill {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  min-width: 36px;
+  height: 24px;
+  padding: 0 10px;
+  border-radius: 999px;
+  background: var(--color-accent);
+  color: var(--color-on-accent);
+  font-family: var(--font-accent);
+  font-size: 13px;
+  font-weight: 700;
 }
 
-/* ---------- Bottom nav: thick ink top border ---------- */
+/* ---------- Bottom nav: floating cobalt pill, white labels ---------- */
 .bottom-nav {
-  border-top: var(--pop-line);
-  background: var(--color-surface-elevated);
+  left: 14px;
+  right: 14px;
+  bottom: calc(14px + env(safe-area-inset-bottom, 0px));
+  width: auto;
+  max-width: 460px;
+  margin-inline: auto;
+  height: auto;
+  padding: 6px 8px;
+  border: none;
+  border-radius: 999px;
+  background: var(--color-accent);
+}
+.bottom-nav-item {
+  color: rgba(255, 255, 255, 0.78);
+  font-weight: 700;
 }
 .bottom-nav-item.active {
-  color: var(--color-accent);
-  font-weight: 800;
+  color: #FFFFFF;
+  font-weight: 900;
 }
 
-/* ---------- Filter chips: sticker chips ---------- */
+/* ---------- Filter chips ---------- */
 .filter-chip {
   background: var(--color-surface-elevated);
   border: 2px solid var(--color-ink);
-  box-shadow: var(--pop-shadow-sm);
+  box-shadow: none;
   font-weight: 700;
 }
 .filter-chip:hover {
   border-color: var(--color-ink);
-  transform: translate(-0.5px, -0.5px);
-  box-shadow: 3px 3px 0 var(--color-ink);
+  transform: none;
+  box-shadow: none;
 }
-.filter-chip.active {
-  background: var(--color-accent);
-  border-color: var(--color-ink);
-  color: #FFFDF6;
-}
-[data-theme="dark"] .filter-chip.active, .dark .filter-chip.active {
-  color: #101B1A;
-}
+.filter-chip.active,
 .filter-chip.selected {
-  background: var(--color-gold);
-  border-color: var(--color-ink);
-  color: var(--color-ink);
+  background: var(--color-accent);
+  border-color: var(--color-accent);
+  color: var(--color-on-accent);
 }
 
-/* ---------- Restaurant card: poster card ---------- */
+/* ---------- Restaurant card: street-sign tile ---------- */
 .restaurant-card {
   border: var(--pop-line);
-  border-radius: 20px;
-  box-shadow: var(--pop-shadow);
+  border-radius: 16px;
+  box-shadow: none;
   background: var(--color-surface-elevated);
+  overflow: hidden;
 }
 .restaurant-card:hover {
-  transform: translateY(-2px);
-  box-shadow: 7px 7px 0 var(--color-ink);
+  transform: none;
+  box-shadow: none;
 }
 .restaurant-card:active {
   transform: scale(0.98);
-  box-shadow: var(--pop-shadow-sm);
+  box-shadow: none;
 }
 .restaurant-card-title {
   font-weight: 900;
+  color: var(--color-ink);
 }
 .restaurant-card-quote {
-  background: var(--color-gold-subtle);
-  border: 1.5px dashed var(--color-ink);
+  background: var(--color-surface);
+  border: 1.5px solid var(--color-ink);
   border-radius: 12px;
   font-style: normal;
   font-weight: 600;
   color: var(--color-ink);
 }
 .restaurant-card-actions {
-  border-top: 1.5px dashed var(--color-border);
+  border-top: 1.5px solid var(--color-border);
 }
 .restaurant-card-actions > button,
 .restaurant-card-actions > a {
   border: var(--pop-line-sm);
   border-radius: 10px;
-  box-shadow: var(--pop-shadow-sm);
+  box-shadow: none;
   background: var(--color-surface-elevated);
 }
 .restaurant-card-actions > button:active,
 .restaurant-card-actions > a:active {
   box-shadow: none;
-  transform: translate(2px, 2px);
+  transform: scale(0.97);
+}
+/* White city tag in the photo corner */
+.city-tag {
+  position: absolute;
+  top: 8px;
+  inset-inline-start: 8px;
+  z-index: 10;
+  padding: 2px 10px;
+  border-radius: 999px;
+  background: #FFFFFF;
+  color: var(--color-accent);
+  font-size: 11px;
+  font-weight: 800;
+  line-height: 1.5;
+}
+[data-theme="dark"] .city-tag, .dark .city-tag {
+  background: var(--color-paper);
+  color: var(--color-ink);
 }
 
 /* ---------- Section headers ---------- */
@@ -1215,37 +1258,37 @@
 .trending-card-image {
   border: 2px solid var(--color-ink);
   border-radius: 14px;
-  box-shadow: var(--pop-shadow-sm);
+  box-shadow: none;
 }
 .trending-card-rank {
-  background: var(--color-gold);
-  color: var(--color-ink);
-  border: 2px solid var(--color-ink);
+  background: #FFFFFF;
+  color: var(--color-accent);
+  border: 2px solid var(--color-accent);
   border-radius: 50%;
-  transform: rotate(-8deg);
+  transform: none;
 }
 
 /* ---------- Episode badge ---------- */
 .episode-badge {
-  background: var(--color-gold);
+  background: var(--color-surface-elevated);
   color: var(--color-ink);
   border: var(--pop-line-sm);
   border-radius: 8px;
   font-weight: 800;
 }
 
-/* ---------- Street-pop utility classes ---------- */
+/* ---------- Street-sign utility classes ---------- */
 .pop-card {
   background: var(--color-surface-elevated);
   border: var(--pop-line);
-  border-radius: 20px;
-  box-shadow: var(--pop-shadow);
+  border-radius: 16px;
+  box-shadow: none;
 }
 .pop-card-sm {
   background: var(--color-surface-elevated);
   border: 2px solid var(--color-ink);
   border-radius: 14px;
-  box-shadow: var(--pop-shadow-sm);
+  box-shadow: none;
 }
 .sticker-badge {
   display: inline-flex;
@@ -1254,46 +1297,40 @@
   width: 52px;
   height: 52px;
   border-radius: 50%;
-  background: var(--color-gold);
-  color: var(--color-ink);
+  background: #FFFFFF;
+  color: var(--color-accent);
   border: var(--pop-line);
-  box-shadow: var(--pop-shadow-sm);
+  box-shadow: none;
   font-weight: 900;
   font-size: 15px;
-  transform: rotate(8deg);
+  transform: none;
 }
 .sticker-badge-sm {
   width: 46px;
   height: 46px;
   font-size: 13.5px;
 }
-.sticker-badge-coral {
-  background: var(--color-coral);
-  color: #FFFDF6;
-  transform: rotate(-9deg);
-}
+.sticker-badge-coral,
 .sticker-badge-teal {
   background: var(--color-accent);
-  color: #FFFDF6;
-  transform: rotate(6deg);
+  color: var(--color-on-accent);
+  transform: none;
 }
-[data-theme="dark"] .sticker-badge-coral,
-[data-theme="dark"] .sticker-badge-teal,
-.dark .sticker-badge-coral,
-.dark .sticker-badge-teal {
-  color: #101B1A;
+[data-theme="dark"] .sticker-badge, .dark .sticker-badge {
+  background: var(--color-paper);
+  color: var(--color-ink);
 }
 .hl-marker {
-  background: var(--color-gold);
-  color: var(--color-ink);
-  padding: 0 8px;
-  box-shadow: var(--pop-shadow-sm);
-  display: inline-block;
-  transform: rotate(-1deg);
+  background: none;
+  color: var(--color-accent);
+  padding: 0;
+  box-shadow: none;
+  display: inline;
+  transform: none;
 }
 .marquee-strip {
-  background: var(--color-ink);
-  color: var(--color-paper);
+  background: var(--color-accent);
+  color: #FFFFFF;
   overflow: hidden;
   font-weight: 800;
   font-size: 12px;
@@ -1309,7 +1346,7 @@
   padding: 0 14px;
 }
 .marquee-chunk b {
-  color: var(--color-gold);
+  color: #FFFFFF;
 }
 @keyframes marquee-scroll {
   from { transform: translateX(0); }
@@ -1318,66 +1355,64 @@
 @media (prefers-reduced-motion: reduce) {
   .marquee-inner { animation: none; }
 }
+
+/* ---------- Home: the street-sign banner ---------- */
 .home-hero {
-  padding: 10px 20px 0;
+  padding: 10px 16px 0;
 }
-.home-hero h1 {
-  font-weight: 900;
-  /* One line on common phones, so the first restaurant stays above the fold. */
-  font-size: clamp(20px, 6.5vw, 30px);
-  line-height: 1.15;
-  color: var(--color-ink);
-  letter-spacing: -0.01em;
-}
-.home-hero p {
-  color: var(--color-ink-muted);
-  font-size: 13px;
-  margin-top: 6px;
-  font-weight: 600;
-}
-.home-hero-top {
+.street-sign {
   display: flex;
   align-items: center;
-  gap: 8px;
-}
-.home-hero-top h1 {
-  min-width: 0;
-}
-/* Compact: it shares the headline row so the first restaurant stays above the fold. */
-.home-stories-btn {
-  display: inline-flex;
-  align-items: center;
-  gap: 5px;
-  flex-shrink: 0;
-  min-height: 34px;
-  margin-inline-start: auto;
-  padding: 4px 11px;
-  border: 2px solid var(--color-ink);
-  border-radius: 999px;
-  background: var(--color-accent);
-  color: var(--color-on-accent);
-  box-shadow: 2.5px 2.5px 0 var(--color-ink);
-  font-size: 13px;
-  font-weight: 800;
-  white-space: nowrap;
+  gap: 12px;
+  padding: 5px;
+  border: 3px solid var(--color-accent);
+  border-radius: 14px;
+  background: var(--color-surface-elevated);
   text-decoration: none;
 }
-.home-stories-btn:active {
-  transform: translate(2px, 2px);
-  box-shadow: none;
+.street-sign-inner {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  width: 100%;
+  padding: 14px 16px;
+  border: 2.5px solid #FFFFFF;
+  border-radius: 10px;
+  background: var(--color-accent);
+  color: #FFFFFF;
 }
-.home-stories-btn:focus-visible {
+.street-sign-text { flex: 1; min-width: 0; }
+.street-sign h1 {
+  margin: 0;
+  font-weight: 900;
+  font-size: clamp(20px, 6.5vw, 28px);
+  line-height: 1.15;
+  color: #FFFFFF;
+}
+.street-sign p {
+  margin: 4px 0 0;
+  font-size: 13px;
+  font-weight: 600;
+  color: rgba(255, 255, 255, 0.86);
+}
+.street-sign-arrow {
+  flex-shrink: 0;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  width: 34px;
+  height: 34px;
+  color: #FFFFFF;
+}
+.street-sign:focus-visible {
   outline: 3px solid var(--color-accent);
-  outline-offset: 2px;
+  outline-offset: 3px;
 }
-/* Narrow phones: icon only, so the headline stays on one line. */
-@media (max-width: 360px) {
-  .home-stories-label { display: none; }
-  .home-stories-btn { width: 40px; justify-content: center; padding: 0; }
+[data-theme="dark"] .street-sign, .dark .street-sign {
+  border-color: var(--color-ink);
 }
-/* Short phones: drop the subtitle so the first restaurant stays above the fold. */
-@media (max-height: 740px) {
-  .home-hero p { display: none; }
+@media (prefers-reduced-motion: no-preference) {
+  .street-sign:active { transform: scale(0.99); }
 }
 
 /* Episode story circles on the home page (Instagram-style row). */
@@ -1435,3 +1470,36 @@
   text-align: center;
 }
 .episode-circle:focus-visible { outline: 3px solid var(--color-accent); outline-offset: 3px; border-radius: 12px; }
+
+/* ---------- Street sign: compact card sub line, page spacing ---------- */
+.restaurant-card-sub {
+  font-size: 12px;
+  font-weight: 500;
+  color: var(--color-ink-muted);
+  line-height: 1.3;
+}
+.restaurant-card-compact .restaurant-card-content { padding: 10px 12px 12px; }
+.restaurant-card-compact .restaurant-card-title { font-size: 15px; font-weight: 900; margin-bottom: 2px; }
+.restaurant-card-compact .restaurant-card-image { aspect-ratio: 4 / 3; }
+.page-container { padding-bottom: calc(96px + env(safe-area-inset-bottom, 0px)); }
+
+/* ---------- Street sign: place page ---------- */
+.place-plate {
+  display: inline-block;
+  padding: 7px 16px;
+  background: #FFFFFF;
+  color: var(--color-ink);
+  border: 2.5px solid var(--color-ink);
+  border-radius: 12px;
+  font-size: 13px;
+  font-weight: 900;
+}
+[data-theme="dark"] .place-plate, .dark .place-plate { background: var(--color-paper); }
+.place-quote {
+  padding: 16px;
+  background: var(--color-paper);
+  border: 2.5px solid var(--color-ink);
+  border-radius: 16px;
+}
+.bottom-nav-item svg { display: none; }
+.restaurant-card-compact .overlay-dark { display: none; }

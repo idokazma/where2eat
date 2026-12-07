@@ -180,7 +180,7 @@ export default function RestaurantDetailPage() {
   return (
     <div className="min-h-screen bg-[var(--color-paper)]">
       {/* Hero Section */}
-      <div className="relative h-72 sm:h-96 overflow-hidden">
+      <div className="relative h-72 sm:h-96 overflow-hidden rounded-b-[40px]">
         {/* Background: image or gradient */}
         {hasHeroImage ? (
           <>
@@ -207,7 +207,7 @@ export default function RestaurantDetailPage() {
         )}
 
         {/* Dark gradient overlay for text readability */}
-        <div className="absolute inset-0 bg-gradient-to-t from-black/85 via-black/30 to-black/10" />
+        <div className="absolute inset-0 bg-gradient-to-t from-transparent via-transparent to-black/10" />
         <div className="absolute inset-0 bg-gradient-to-r from-black/20 to-transparent" />
 
         {/* Back button */}
@@ -255,46 +255,44 @@ export default function RestaurantDetailPage() {
           </div>
         )}
 
-        {/* Restaurant info overlay */}
-        <div className="absolute bottom-0 right-0 left-0 p-5">
+      </div>
+
+      {/* Street-sign plate overlapping the hero edge, then the name */}
+      <div className="relative z-10 px-4 -mt-5">
+        <div className="flex items-center gap-2 flex-wrap">
+          {(restaurant.location?.city || restaurant.cuisine_type) && (
+            <span className="place-plate">
+              {[restaurant.location?.city, restaurant.cuisine_type].filter(Boolean).join(' · ')}
+            </span>
+          )}
           {!!restaurant.is_closing && (
-            <span className="inline-block px-3 py-1 rounded-md text-sm font-bold mb-2 bg-red-600 text-white">
+            <span className="inline-block px-3 py-1 rounded-md text-sm font-bold bg-red-600 text-white">
               נסגר לצמיתות
             </span>
           )}
           {statusBadge && !restaurant.is_closing && (
-            <span className={`inline-block px-2.5 py-1 rounded-md text-xs font-semibold mb-2 ${statusBadge.className}`}>
+            <span className={`inline-block px-2.5 py-1 rounded-md text-xs font-semibold ${statusBadge.className}`}>
               {statusBadge.text}
             </span>
           )}
-          <h1
-            className="text-3xl sm:text-4xl font-black text-white mb-1"
-            style={{ textShadow: '0 2px 8px rgba(0,0,0,0.5), 0 1px 2px rgba(0,0,0,0.3)' }}
-          >
-            {restaurant.name_english || restaurant.name_hebrew || restaurant.google_places?.google_name}
-          </h1>
-          {restaurant.name_english && restaurant.name_hebrew && (
-            <p className="text-white/60 text-sm font-accent">{restaurant.name_hebrew}</p>
+          {restaurant.price_range && restaurant.price_range !== 'not_mentioned' && (
+            <span className="px-2.5 py-1 rounded-full border-2 border-[var(--color-ink)] bg-[var(--color-paper)] text-[var(--color-ink)] text-xs font-bold">
+              {getPriceDisplay(restaurant.price_range)}
+            </span>
           )}
-          <div className="flex items-center gap-3 mt-2">
-            {restaurant.cuisine_type && (
-              <span className="px-2.5 py-1 bg-white/15 backdrop-blur-sm rounded-md text-white text-xs font-medium">
-                {restaurant.cuisine_type}
-              </span>
-            )}
-            {restaurant.price_range && restaurant.price_range !== 'not_mentioned' && (
-              <span className="px-2.5 py-1 bg-white/15 backdrop-blur-sm rounded-md text-white text-xs font-medium">
-                {getPriceDisplay(restaurant.price_range)}
-              </span>
-            )}
-            {typeof restaurant.rating?.google_rating === 'number' && restaurant.rating.google_rating > 0 && (
-              <span className="flex items-center gap-1 px-2.5 py-1 bg-[var(--color-gold)] rounded-md text-[var(--color-ink)] border-2 border-[var(--color-ink)] text-xs font-bold font-accent">
-                <Star className="w-3 h-3 fill-current" />
-                {restaurant.rating.google_rating.toFixed(1)}
-              </span>
-            )}
-          </div>
+          {typeof restaurant.rating?.google_rating === 'number' && restaurant.rating.google_rating > 0 && (
+            <span className="flex items-center gap-1 px-2.5 py-1 rounded-full border-2 border-[var(--color-ink)] bg-[var(--color-paper)] text-[var(--color-ink)] text-xs font-bold font-accent">
+              <Star className="w-3 h-3 fill-current" />
+              {restaurant.rating.google_rating.toFixed(1)}
+            </span>
+          )}
         </div>
+        <h1 className="text-4xl font-black text-[var(--color-ink)] mt-4 leading-tight">
+          {restaurant.name_english || restaurant.name_hebrew || restaurant.google_places?.google_name}
+        </h1>
+        {restaurant.name_english && restaurant.name_hebrew && (
+          <p className="text-[var(--color-ink-muted)] text-sm font-accent mt-1">{restaurant.name_hebrew}</p>
+        )}
       </div>
 
       {/* Photo Gallery */}
@@ -317,7 +315,7 @@ export default function RestaurantDetailPage() {
         <div className="flex items-center gap-3">
           <button
             onClick={handleNavigate}
-            className="flex-1 flex items-center justify-center gap-2 bg-[var(--color-accent)] text-[var(--color-on-accent)] py-3 rounded-xl font-extrabold text-sm border-2 border-[var(--color-ink)] shadow-[3px_3px_0_var(--color-ink)] active:shadow-none active:translate-x-[3px] active:translate-y-[3px] transition-all"
+            className="flex-1 flex items-center justify-center gap-2 bg-[var(--color-accent)] text-[var(--color-on-accent)] py-3.5 rounded-full font-black text-base transition-all"
           >
             <Navigation className="w-4 h-4" />
             <span>נווט למסעדה</span>
@@ -325,7 +323,7 @@ export default function RestaurantDetailPage() {
           {restaurant.contact_info?.phone && (
             <a
               href={`tel:${restaurant.contact_info.phone}`}
-              className="w-12 h-12 flex items-center justify-center rounded-xl bg-[var(--color-surface-elevated)] border-2 border-[var(--color-ink)] shadow-[2.5px_2.5px_0_var(--color-ink)]"
+              className="w-12 h-12 flex items-center justify-center rounded-xl bg-[var(--color-surface-elevated)] border-2 border-[var(--color-ink)]"
             >
               <Phone className="w-5 h-5 text-[var(--color-ink)]" />
             </a>
@@ -335,7 +333,7 @@ export default function RestaurantDetailPage() {
               href={restaurant.contact_info.website}
               target="_blank"
               rel="noopener noreferrer"
-              className="w-12 h-12 flex items-center justify-center rounded-xl bg-[var(--color-surface-elevated)] border-2 border-[var(--color-ink)] shadow-[2.5px_2.5px_0_var(--color-ink)]"
+              className="w-12 h-12 flex items-center justify-center rounded-xl bg-[var(--color-surface-elevated)] border-2 border-[var(--color-ink)]"
             >
               <Globe className="w-5 h-5 text-[var(--color-ink)]" />
             </a>
@@ -344,7 +342,7 @@ export default function RestaurantDetailPage() {
 
         {/* Rating detail */}
         {typeof restaurant.rating?.google_rating === 'number' && restaurant.rating.google_rating > 0 && (
-          <div className="flex items-center gap-3 p-3 rounded-xl bg-[var(--color-surface-elevated)] border-2 border-[var(--color-ink)] shadow-[2.5px_2.5px_0_var(--color-ink)]">
+          <div className="flex items-center gap-3 p-3 rounded-xl bg-[var(--color-surface-elevated)] border-2 border-[var(--color-ink)]">
             <div className="flex items-center gap-1 text-[var(--color-gold)]">
               <Star className="w-5 h-5 fill-current" />
               <span className="text-lg font-bold">{restaurant.rating.google_rating.toFixed(1)}</span>
@@ -391,8 +389,8 @@ export default function RestaurantDetailPage() {
 
         {/* Host Opinion / Engaging Quote */}
         {(restaurant.engaging_quote || restaurant.host_quotes?.[0] || restaurant.host_comments) && (
-          <div className="p-4 rounded-xl bg-[var(--color-gold-subtle)] border-2 border-dashed border-[var(--color-ink)]">
-            <h2 className="text-sm font-medium text-[var(--color-ink-muted)] mb-2">
+          <div className="place-quote">
+            <h2 className="text-xs font-bold text-[var(--color-ink-muted)] mb-2">
               {primaryIsArticle ? 'מה נכתב' : 'מה המארח אמר'}
             </h2>
             <p className="text-[var(--color-ink)] leading-relaxed text-[15px]">
@@ -401,6 +399,17 @@ export default function RestaurantDetailPage() {
             {restaurant.engaging_quote && restaurant.host_comments && restaurant.engaging_quote !== restaurant.host_comments && (
               <p className="text-[var(--color-ink-muted)] text-sm mt-2 leading-relaxed">
                 {restaurant.host_comments}
+              </p>
+            )}
+            {restaurant.episode_info?.channel_name && (
+              <p className="mt-3 text-xs font-black text-[var(--color-ink)]">
+                {restaurant.episode_info.video_url ? (
+                  <a href={restaurant.episode_info.video_url} target="_blank" rel="noopener noreferrer">
+                    {restaurant.episode_info.channel_name} · קישור למקור ←
+                  </a>
+                ) : (
+                  restaurant.episode_info.channel_name
+                )}
               </p>
             )}
           </div>
@@ -415,7 +424,7 @@ export default function RestaurantDetailPage() {
               return (
                 <div
                   key={`${mention.video_id}-${index}`}
-                  className="p-4 rounded-xl bg-[var(--color-surface-elevated)] border-2 border-[var(--color-ink)] shadow-[2.5px_2.5px_0_var(--color-ink)] space-y-2"
+                  className="p-4 rounded-xl bg-[var(--color-surface-elevated)] border-2 border-[var(--color-ink)] space-y-2"
                 >
                   <div className="flex items-center gap-2 flex-wrap">
                     {(mention.mention_level === 'נטעם' || mention.mention_level === 'הוזכר') && (
@@ -454,7 +463,7 @@ export default function RestaurantDetailPage() {
             <h2 className="text-lg font-bold text-[var(--color-ink)]">מיקום</h2>
             <button
               onClick={handleNavigate}
-              className="flex items-start gap-3 p-3 w-full text-right rounded-xl bg-[var(--color-surface-elevated)] border-2 border-[var(--color-ink)] shadow-[2.5px_2.5px_0_var(--color-ink)] hover:bg-[var(--color-border)] transition-colors"
+              className="flex items-start gap-3 p-3 w-full text-right rounded-xl bg-[var(--color-surface-elevated)] border-2 border-[var(--color-ink)] hover:bg-[var(--color-border)] transition-colors"
             >
               <MapPin className="w-5 h-5 text-[var(--color-accent)] flex-shrink-0 mt-0.5" />
               <div>
@@ -474,7 +483,7 @@ export default function RestaurantDetailPage() {
 
         {/* Contact Info */}
         {restaurant.contact_info?.hours && (
-          <div className="flex items-start gap-3 p-3 rounded-xl bg-[var(--color-surface-elevated)] border-2 border-[var(--color-ink)] shadow-[2.5px_2.5px_0_var(--color-ink)]">
+          <div className="flex items-start gap-3 p-3 rounded-xl bg-[var(--color-surface-elevated)] border-2 border-[var(--color-ink)]">
             <Clock className="w-5 h-5 text-[var(--color-accent)] flex-shrink-0 mt-0.5" />
             <span className="text-[var(--color-ink)] text-sm">{restaurant.contact_info.hours}</span>
           </div>
@@ -490,7 +499,7 @@ export default function RestaurantDetailPage() {
                 {normalizedItems.map((item, index) => (
                   <div
                     key={index}
-                    className="p-3 rounded-xl bg-[var(--color-surface-elevated)] border-2 border-[var(--color-ink)] shadow-[2.5px_2.5px_0_var(--color-ink)]"
+                    className="p-3 rounded-xl bg-[var(--color-surface-elevated)] border-2 border-[var(--color-ink)]"
                   >
                     <div className="flex items-start justify-between">
                       <div className="flex items-start gap-2">
@@ -513,7 +522,7 @@ export default function RestaurantDetailPage() {
                       )}
                     </div>
                     {item.recommendation_level === 'highly_recommended' && (
-                      <span className="inline-block mt-2 px-2 py-0.5 bg-[var(--color-gold)]/10 text-[var(--color-gold)] text-xs rounded font-medium">
+                      <span className="inline-block mt-2 px-2 py-0.5 bg-[var(--color-accent-subtle)]/10 text-[var(--color-gold)] text-xs rounded font-medium">
                         מומלץ במיוחד
                       </span>
                     )}
@@ -532,7 +541,7 @@ export default function RestaurantDetailPage() {
               {restaurant.special_features.map((feature, index) => (
                 <span
                   key={index}
-                  className="px-3 py-1.5 bg-[var(--color-surface-elevated)] text-[var(--color-ink)] text-sm rounded-full border-2 border-[var(--color-ink)] font-bold shadow-[2px_2px_0_var(--color-ink)]"
+                  className="px-3 py-1.5 bg-[var(--color-surface-elevated)] text-[var(--color-ink)] text-sm rounded-full border-2 border-[var(--color-ink)] font-bold"
                 >
                   {feature}
                 </span>
@@ -549,7 +558,7 @@ export default function RestaurantDetailPage() {
                 href={restaurant.google_places.google_url}
                 target="_blank"
                 rel="noopener noreferrer"
-                className="flex items-center justify-center gap-2 p-3 rounded-xl bg-[var(--color-surface-elevated)] border-2 border-[var(--color-ink)] shadow-[2.5px_2.5px_0_var(--color-ink)] text-[var(--color-ink)] hover:bg-[var(--color-border)] transition-colors"
+                className="flex items-center justify-center gap-2 p-3 rounded-xl bg-[var(--color-surface-elevated)] border-2 border-[var(--color-ink)] text-[var(--color-ink)] hover:bg-[var(--color-border)] transition-colors"
               >
                 <span>צפה ב-Google Maps</span>
                 <ExternalLink className="w-4 h-4" />

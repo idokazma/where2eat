@@ -2,7 +2,7 @@
 
 import { usePathname } from 'next/navigation';
 import Link from 'next/link';
-import { Home, Map, Heart, Menu, PlayCircle } from 'lucide-react';
+import { Map, MapPinned, PlayCircle, Search } from 'lucide-react';
 import { useFavorites } from '@/contexts/favorites-context';
 import { useLanguage } from '@/contexts/LanguageContext';
 
@@ -21,10 +21,10 @@ export function BottomNav() {
 
   const navItems: NavItem[] = [
     {
-      href: '/home',
-      label: 'Home',
-      labelHe: 'בית',
-      icon: <Home className="w-6 h-6" />,
+      href: '/areas',
+      label: 'Areas',
+      labelHe: 'אזורים',
+      icon: <MapPinned className="w-6 h-6" />,
     },
     {
       href: '/map',
@@ -33,23 +33,16 @@ export function BottomNav() {
       icon: <Map className="w-6 h-6" />,
     },
     {
-      href: '/episodes',
-      label: 'Episodes',
-      labelHe: 'פרקים',
+      href: '/stories',
+      label: 'Stories',
+      labelHe: 'סטוריז',
       icon: <PlayCircle className="w-6 h-6" />,
     },
     {
-      href: '/saved',
-      label: 'Saved',
-      labelHe: 'שמורים',
-      icon: <Heart className="w-6 h-6" />,
-      badge: undefined,
-    },
-    {
-      href: '/more',
-      label: 'More',
-      labelHe: 'עוד',
-      icon: <Menu className="w-6 h-6" />,
+      href: '/home#search',
+      label: 'Search',
+      labelHe: 'חיפוש',
+      icon: <Search className="w-6 h-6" />,
     },
   ];
 

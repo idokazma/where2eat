@@ -5,11 +5,11 @@ import { render, screen } from '@testing-library/react';
 import { HomeHero } from '../HomeHero';
 
 describe('HomeHero', () => {
-  it('asks where to eat today, with "היום?" highlighted', () => {
+  it('shows the street-sign banner headline and subline', () => {
     render(<HomeHero />);
     const heading = screen.getByRole('heading', { level: 1 });
-    expect(heading).toHaveTextContent('איפה אוכלים היום?');
-    expect(screen.getByText('היום?')).toHaveClass('hl-marker');
+    expect(heading).toHaveTextContent('מה אוכלים פה?');
+    expect(screen.getByText('ציטוטים מיוצרי אוכל, לפי רחוב')).toBeInTheDocument();
   });
 
   it('no longer leads with a restaurant count', () => {

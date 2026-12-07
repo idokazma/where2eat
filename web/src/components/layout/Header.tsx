@@ -12,7 +12,7 @@ interface HeaderProps {
 }
 
 export function Header({
-  title = 'Where2Eat',
+  title = 'where2eat',
   showSearch = false,
   showSettings = true,
   onSearchClick,

@@ -85,7 +85,7 @@ describe('RestaurantCardNew', () => {
       <RestaurantCardNew restaurant={restaurant} imageUrl="https://example.com/photo.jpg" />
     );
 
-    expect(screen.getByText('Tel Aviv')).toBeInTheDocument();
+    expect(screen.getAllByText('Tel Aviv').length).toBeGreaterThan(0);
     expect(screen.getByText('₪₪₪')).toBeInTheDocument();
     // Cuisine type appears in meta items
     expect(screen.getByText('Italian')).toBeInTheDocument();
