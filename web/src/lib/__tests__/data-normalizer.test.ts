@@ -1,4 +1,4 @@
-import { normalizePriceRange, normalizeStatus, normalizeHostOpinion, normalizeMenuItems, getPriceDisplay } from '../data-normalizer';
+import { normalizePriceRange, normalizeStatus, normalizeHostOpinion, normalizeMenuItems, realMenuItems, getPriceDisplay } from '../data-normalizer';
 
 describe('normalizePriceRange', () => {
   it('normalizes Hebrew values', () => {
@@ -36,6 +36,23 @@ describe('normalizeMenuItems', () => {
   });
   it('handles empty', () => {
     expect(normalizeMenuItems([])).toEqual([]);
+  });
+});
+
+describe('realMenuItems', () => {
+  it('drops a list that is only course words', () => {
+    expect(realMenuItems(['קינוח', 'ראשונות', 'עיקריות'])).toEqual([]);
+  });
+  it('drops a lone course word but keeps real dishes', () => {
+    const r = realMenuItems(['צלעות טלה', 'קינוח', 'קוקטיילים']);
+    expect(r.map((i) => i.item_name)).toEqual(['צלעות טלה', 'קוקטיילים']);
+  });
+  it('keeps non-course generic words like סלטים and object items', () => {
+    const r = realMenuItems(['סלטים', { item_name: 'חומוס', price: '30' }]);
+    expect(r.map((i) => i.item_name)).toEqual(['סלטים', 'חומוס']);
+  });
+  it('handles empty', () => {
+    expect(realMenuItems([])).toEqual([]);
   });
 });
 

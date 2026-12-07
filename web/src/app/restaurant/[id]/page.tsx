@@ -25,7 +25,7 @@ import { endpoints } from '@/lib/config';
 import { MentionLevelBadge } from '@/components/restaurant/MentionLevelBadge';
 import { getRestaurantImage, getRestaurantImages, getCuisineGradient } from '@/lib/images';
 import { PhotoGallery } from '@/components/restaurant/PhotoGallery';
-import { normalizeStatus, getPriceDisplay, normalizeMenuItems } from '@/lib/data-normalizer';
+import { normalizeStatus, getPriceDisplay, realMenuItems } from '@/lib/data-normalizer';
 import { YouTubeEmbed } from '@/components/restaurant/YouTubeEmbed';
 import { mentionQuote } from '@/lib/stories';
 import { isArticleId } from '@/lib/source';
@@ -490,8 +490,9 @@ export default function RestaurantDetailPage() {
         )}
 
         {/* Menu Items */}
-        {Array.isArray(restaurant.menu_items) && restaurant.menu_items.length > 0 && (() => {
-          const normalizedItems = normalizeMenuItems(restaurant.menu_items);
+        {Array.isArray(restaurant.menu_items) && (() => {
+          const normalizedItems = realMenuItems(restaurant.menu_items);
+          if (normalizedItems.length === 0) return null;
           return (
             <div className="space-y-3">
               <h2 className="text-lg font-bold text-[var(--color-ink)]">מנות מומלצות</h2>
