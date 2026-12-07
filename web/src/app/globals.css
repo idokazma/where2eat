@@ -1509,3 +1509,13 @@
 }
 .bottom-nav-item svg { display: none; }
 .restaurant-card-compact .overlay-dark { display: none; }
+
+/* Icon-only filter buttons (home search row) */
+.filter-chip.icon-only {
+  width: 44px;
+  height: 44px;
+  padding: 0;
+  gap: 0;
+  justify-content: center;
+  flex-shrink: 0;
+}

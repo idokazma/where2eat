@@ -7,10 +7,11 @@ import { NearMeToggle } from './NearMeToggle';
 import { CityPicker } from './CityPicker';
 
 interface LocationFilterProps {
+  iconOnly?: boolean;
   className?: string;
 }
 
-export function LocationFilter({ className = '' }: LocationFilterProps) {
+export function LocationFilter({ iconOnly = false, className = '' }: LocationFilterProps) {
   const [isCityPickerOpen, setIsCityPickerOpen] = useState(false);
 
   const {
@@ -55,18 +56,20 @@ export function LocationFilter({ className = '' }: LocationFilterProps) {
         isActive={mode === 'nearby'}
         onActivate={handleNearbyActivate}
         onDeactivate={handleNearbyDeactivate}
+        iconOnly={iconOnly}
       />
 
       {/* City/Neighborhood Selector */}
       <button
         onClick={() => setIsCityPickerOpen(true)}
-        className={`filter-chip ${mode === 'manual' ? 'selected' : ''}`}
+        className={`filter-chip ${mode === 'manual' ? 'selected' : ''} ${iconOnly ? 'icon-only' : ''}`}
         type="button"
+        aria-label={mode === 'manual' ? getDisplayLabel() : 'מיקום'}
       >
         <MapPin className="w-4 h-4" />
-        <span>{mode === 'manual' ? getDisplayLabel() : 'מיקום'}</span>
+        {!iconOnly && <span>{mode === 'manual' ? getDisplayLabel() : 'מיקום'}</span>}
 
-        {mode === 'manual' ? (
+        {iconOnly ? null : mode === 'manual' ? (
           <span
             role="button"
             tabIndex={0}

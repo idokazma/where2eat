@@ -265,18 +265,18 @@ export function RestaurantCardNew({
           </div>
         )}
 
-        {/* Rating sticker pinned on the photo */}
-        {restaurant.rating?.google_rating != null && restaurant.rating.google_rating > 0 && (
-          <div className="absolute top-3 right-3 z-10 sticker-badge sticker-badge-sm">
-            {restaurant.rating.google_rating.toFixed(1)}
-          </div>
-        )}
-
         {/* Bottom badges */}
-        <div className="absolute bottom-3 right-3 left-3 flex items-end justify-between">
-          <div />
-          <div className="flex items-center gap-2">
-            {photoCount > 1 && (
+        <div className="absolute bottom-3 right-3 left-3 flex items-end justify-between" data-testid="card-bottom-badges">
+          {/* Rating sticker: bottom corner, so it never covers the city tag at the top */}
+          {restaurant.rating?.google_rating != null && restaurant.rating.google_rating > 0 ? (
+            <div className="z-10 sticker-badge sticker-badge-sm">
+              {restaurant.rating.google_rating.toFixed(1)}
+            </div>
+          ) : (
+            <div />
+          )}
+          <div className="flex items-center gap-1.5 whitespace-nowrap">
+            {photoCount > 1 && !isCompactCard && (
               <span className="flex items-center gap-1 px-2 py-1 bg-black/50 backdrop-blur-sm rounded text-white text-xs font-medium">
                 <Camera className="w-3 h-3" />
                 {photoCount}
