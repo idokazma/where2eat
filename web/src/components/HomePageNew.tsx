@@ -5,7 +5,7 @@ import { useRouter } from 'next/navigation';
 import { Search, Shuffle, X } from 'lucide-react';
 import { Restaurant, getCoordinates } from '@/types/restaurant';
 import { PageLayout } from '@/components/layout';
-import { FilterBar, LocationFilter, CreatorFilter } from '@/components/filters';
+import { LocationFilter, CreatorFilter } from '@/components/filters';
 import { DiscoveryFeed } from '@/components/feed';
 import { HomeHero } from '@/components/HomeHero';
 import { EpisodeCircles } from '@/components/stories/EpisodeCircles';
@@ -236,6 +236,16 @@ export function HomePageNew() {
     }
   };
 
+  const activeTags: { key: string; label: string; clear: () => void }[] = [];
+  if (locationFilter.mode === 'nearby') {
+    activeTags.push({ key: 'loc', label: 'קרוב אליי', clear: locationFilter.clearLocation });
+  } else if (locationFilter.mode === 'manual' && locationFilter.isActive) {
+    activeTags.push({ key: 'loc', label: locationFilter.getDisplayLabel(), clear: locationFilter.clearLocation });
+  }
+  if (selectedCreator) {
+    activeTags.push({ key: 'creator', label: selectedCreator, clear: () => setSelectedCreator(null) });
+  }
+
   if (isLoading) {
     return (
       <PageLayout showHeader showBottomNav>
@@ -275,10 +285,11 @@ export function HomePageNew() {
       {/* Hero */}
       <HomeHero />
 
-      {/* Search + Filters */}
+      {/* Search + filters: one compact row. Filters are icon buttons; what is active shows as
+          removable tags underneath (only when something is on). */}
       <div className="animate-fade-up stagger-section-1">
-        <div className="px-4 pt-3 pb-1">
-          <div className="relative">
+        <div className="px-4 pt-3 pb-1 flex items-center gap-2">
+          <div className="relative flex-1 min-w-0">
             <Search className="absolute right-3 top-1/2 -translate-y-1/2 w-4 h-4 text-[var(--color-ink-subtle)]" />
             <input
               id="search"
@@ -286,20 +297,35 @@ export function HomePageNew() {
               placeholder="חיפוש מסעדה..."
               value={searchQuery}
               onChange={(e) => setSearchQuery(e.target.value)}
-              className="w-full pr-9 pl-4 py-2.5 bg-[var(--color-surface-elevated)] border-2 border-[var(--color-ink)] rounded-xl text-sm text-[var(--color-ink)] placeholder:text-[var(--color-ink-subtle)] focus:outline-none focus:ring-2 focus:ring-[var(--color-accent)]"
+              className="w-full h-11 pr-9 pl-4 bg-[var(--color-surface-elevated)] border-2 border-[var(--color-ink)] rounded-full text-sm text-[var(--color-ink)] placeholder:text-[var(--color-ink-subtle)] focus:outline-none focus:ring-2 focus:ring-[var(--color-accent)]"
             />
           </div>
-        </div>
-        <FilterBar className="flex-wrap !overflow-x-visible">
-          <LocationFilter />
+          <LocationFilter iconOnly />
           <CreatorFilter
+            iconOnly
             creators={creators}
             selected={selectedCreator}
             onSelect={setSelectedCreator}
             counts={creatorCounts.counts}
             totalCount={creatorCounts.total}
           />
-        </FilterBar>
+        </div>
+        {activeTags.length > 0 && (
+          <div className="px-4 pt-1 pb-1 flex flex-wrap gap-2">
+            {activeTags.map((t) => (
+              <button
+                key={t.key}
+                type="button"
+                onClick={t.clear}
+                className="filter-chip selected !py-1 !px-3 text-xs"
+                aria-label={`הסר סינון: ${t.label}`}
+              >
+                <span>{t.label}</span>
+                <X className="w-3.5 h-3.5" />
+              </button>
+            ))}
+          </div>
+        )}
       </div>
 
       {/* Discovery Feed — progressive render */}
@@ -317,19 +343,19 @@ export function HomePageNew() {
             <div className="flex items-center shrink-0">
               <button
                 onClick={handleShuffle}
-                className={`flex items-center gap-1.5 px-3 py-1.5 text-sm font-medium transition-colors ${
+                aria-label="ערבב"
+                className={`flex items-center justify-center h-9 text-sm font-medium transition-colors ${
                   shuffleSeed !== null
-                    ? 'bg-[var(--color-accent)] text-[var(--color-on-accent)] rounded-r-none rounded-l-full border-2 border-[var(--color-ink)]'
-                    : 'bg-[var(--color-surface-elevated)] text-[var(--color-ink)] border-2 border-[var(--color-ink)] rounded-full font-bold'
+                    ? 'w-9 bg-[var(--color-accent)] text-[var(--color-on-accent)] rounded-r-none rounded-l-full border-2 border-[var(--color-ink)]'
+                    : 'w-9 bg-[var(--color-surface-elevated)] text-[var(--color-ink)] border-2 border-[var(--color-ink)] rounded-full font-bold'
                 }`}
               >
-                <Shuffle className="w-3.5 h-3.5" />
-                <span>ערבב</span>
+                <Shuffle className="w-4 h-4" />
               </button>
               {shuffleSeed !== null && (
                 <button
                   onClick={() => setShuffleSeed(null)}
-                  className="flex items-center px-2 py-1.5 bg-[var(--color-accent)] text-[var(--color-on-accent)] rounded-l-none rounded-r-full border-2 border-r-0 border-[var(--color-ink)]"
+                  className="flex items-center h-9 px-2 bg-[var(--color-accent)] text-[var(--color-on-accent)] rounded-l-none rounded-r-full border-2 border-r-0 border-[var(--color-ink)]"
                 >
                   <X className="w-3.5 h-3.5" />
                 </button>

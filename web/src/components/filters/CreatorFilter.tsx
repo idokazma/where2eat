@@ -13,6 +13,7 @@ interface CreatorFilterProps {
   counts?: Record<string, number>;
   /** Total restaurants for the "all sources" row. */
   totalCount?: number;
+  iconOnly?: boolean;
   className?: string;
 }
 
@@ -27,6 +28,7 @@ export function CreatorFilter({
   onSelect,
   counts,
   totalCount,
+  iconOnly = false,
   className = '',
 }: CreatorFilterProps) {
   const [isOpen, setIsOpen] = useState(false);
@@ -124,6 +126,7 @@ export function CreatorFilter({
         label={selected ? `מקור: ${selected}` : 'מקור'}
         icon={<Youtube className="w-4 h-4" />}
         hasDropdown
+        iconOnly={iconOnly}
         isSelected={selected !== null}
         onClick={() => setIsOpen(true)}
         onClear={selected ? () => onSelect(null) : undefined}
