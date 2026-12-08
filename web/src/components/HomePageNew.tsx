@@ -12,6 +12,7 @@ import { EpisodeCircles } from '@/components/stories/EpisodeCircles';
 import { PageLoadingSkeleton } from '@/components/ui/skeleton';
 import { useLocationFilter } from '@/contexts/location-filter-context';
 import { isListed } from '@/lib/restaurant-visibility';
+import { recencyWeightedOrder } from '@/lib/feed-order';
 import { useSettings } from '@/contexts/settings-context';
 import { useFavorites } from '@/contexts/favorites-context';
 import { endpoints } from '@/lib/config';
@@ -66,8 +67,12 @@ export function HomePageNew() {
   // Feeling Lucky — shuffle seed (null = default order, number = shuffled)
   const [shuffleSeed, setShuffleSeed] = useState<number | null>(null);
 
-  // Sort: default server order is the latest review; 'added' shows places by
-  // when they joined the site (created_at), newest first
+  // Probabilistic feed seed: fixed for this page load, fresh on the next
+  // visit, so the default order changes from visit to visit.
+  const [feedSeed] = useState(() => Math.floor(Math.random() * 1e9));
+
+  // Sort: 'review' is the default probabilistic feed (recency-weighted);
+  // 'added' shows places by when they joined the site (created_at), newest first
   const [sortMode, setSortMode] = useState<'review' | 'added'>('review');
 
   const handleShuffle = useCallback(() => {
@@ -222,10 +227,15 @@ export function HomePageNew() {
       result = [...result].sort((a, b) =>
         (b.created_at || '').localeCompare(a.created_at || '')
       );
+    } else {
+      // Default: recency-weighted probabilistic order. Recently added places
+      // are more likely to appear near the top, but the mix changes on every
+      // visit (fresh feedSeed per page load) so the feed stays alive.
+      result = recencyWeightedOrder(result, feedSeed, Date.now());
     }
 
     return result;
-  }, [allRestaurants, searchQuery, selectedCreator, locMode, locCity, locNeighborhood, locLat, locLng, settings.showOnlyIsrael, shuffleSeed, sortMode]);
+  }, [allRestaurants, searchQuery, selectedCreator, locMode, locCity, locNeighborhood, locLat, locLng, settings.showOnlyIsrael, shuffleSeed, sortMode, feedSeed]);
 
   // Slice for progressive rendering
   const visibleRestaurants = useMemo(
