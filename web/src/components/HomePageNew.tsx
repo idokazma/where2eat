@@ -12,7 +12,7 @@ import { EpisodeCircles } from '@/components/stories/EpisodeCircles';
 import { PageLoadingSkeleton } from '@/components/ui/skeleton';
 import { useLocationFilter } from '@/contexts/location-filter-context';
 import { isListed } from '@/lib/restaurant-visibility';
-import { recencyWeightedOrder, getFeedSeed } from '@/lib/feed-order';
+import { recencyWeightedOrder } from '@/lib/feed-order';
 import { useSettings } from '@/contexts/settings-context';
 import { useFavorites } from '@/contexts/favorites-context';
 import { endpoints } from '@/lib/config';
@@ -67,13 +67,9 @@ export function HomePageNew() {
   // Feeling Lucky — shuffle seed (null = default order, number = shuffled)
   const [shuffleSeed, setShuffleSeed] = useState<number | null>(null);
 
-  // Probabilistic feed seed: kept for this browser tab (back and refresh keep
-  // the order and scroll position); a new tab or later visit gets a fresh mix.
-  const [feedSeed] = useState(() => {
-    let storage: Storage | null = null;
-    try { storage = typeof window !== 'undefined' ? window.sessionStorage : null; } catch { storage = null; }
-    return getFeedSeed(storage);
-  });
+  // Probabilistic feed seed: fresh on every page load, so every visit and
+  // every refresh shows a slightly different mix.
+  const [feedSeed] = useState(() => Math.floor(Math.random() * 1e9));
   // "Now" for recency weights, fixed per mount so the order doesn't drift.
   const [feedNow] = useState(() => Date.now());
 

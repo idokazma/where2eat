@@ -3,7 +3,6 @@ import {
   recencyWeight,
   recencyWeightedOrder,
   parseCreatedAtMs,
-  getFeedSeed,
 } from '../feed-order';
 
 const NOW = Date.parse('2026-12-08T12:00:00');
@@ -90,39 +89,5 @@ describe('recencyWeightedOrder', () => {
     }
     // old (w=0.5^12) beats month (w=0.5) with probability ~1/2000 per seed.
     expect(oldAboveMonth).toBeLessThan(seeds * 0.1);
-  });
-});
-
-describe('getFeedSeed', () => {
-  const memoryStorage = () => {
-    const m = new Map<string, string>();
-    return {
-      getItem: (k: string) => m.get(k) ?? null,
-      setItem: (k: string, v: string) => { m.set(k, v); },
-    };
-  };
-
-  it('keeps the same seed for the tab, so back and refresh keep the order', () => {
-    const s = memoryStorage();
-    expect(getFeedSeed(s)).toBe(getFeedSeed(s));
-  });
-
-  it('gives a new tab (fresh storage) its own seed', () => {
-    const seeds = new Set(Array.from({ length: 5 }, () => getFeedSeed(memoryStorage())));
-    expect(seeds.size).toBeGreaterThan(1);
-  });
-
-  it('still returns a seed when storage throws', () => {
-    const broken = {
-      getItem: () => { throw new Error('blocked'); },
-      setItem: () => { throw new Error('blocked'); },
-    };
-    expect(Number.isFinite(getFeedSeed(broken))).toBe(true);
-  });
-
-  it('ignores a stored value that is not a number', () => {
-    const s = memoryStorage();
-    s.setItem('w2e-feed-seed', 'abc');
-    expect(Number.isFinite(getFeedSeed(s))).toBe(true);
   });
 });
