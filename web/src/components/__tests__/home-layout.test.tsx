@@ -1,5 +1,5 @@
 import "@testing-library/jest-dom";
-import { render, screen, waitFor } from "@testing-library/react";
+import { fireEvent, render, screen, waitFor } from "@testing-library/react";
 import { HomePageNew } from "../HomePageNew";
 import { LocationFilterProvider } from "@/contexts/location-filter-context";
 import { FavoritesProvider } from "@/contexts/favorites-context";
@@ -51,4 +51,18 @@ it("has no scrolling slogan strip", async () => {
   await screen.findByRole("navigation", { name: "סטוריז לפי פרק" });
   await waitFor(() => expect(document.querySelector(".marquee-strip")).toBeNull());
   expect(screen.queryByText(/אפס פספוסים/)).toBeNull();
+});
+
+it("the last-added toggle orders the feed by created_at, newest first", async () => {
+  const older = { ...place("old", "e1"), created_at: "2026-04-24 10:00:00" };
+  const newer = { ...place("new", "e1"), created_at: "2026-12-08 09:00:00" };
+  global.fetch = jest.fn(() =>
+    Promise.resolve({ ok: true, json: async () => ({ restaurants: [older, newer], total: 2 }) }),
+  ) as jest.Mock;
+  renderHome();
+  const names = () => screen.getAllByRole("heading", { level: 3 }).map((h) => h.textContent);
+  await screen.findByText("מקום old");
+  fireEvent.click(screen.getByRole("button", { name: "מיין לפי נוספו לאחרונה" }));
+  await waitFor(() => expect(names().indexOf("מקום new")).toBeLessThan(names().indexOf("מקום old")));
+  expect(screen.getByText("נוסף לאחרונה")).toBeInTheDocument();
 });
