@@ -12,6 +12,7 @@ import { EpisodeCircles } from '@/components/stories/EpisodeCircles';
 import { PageLoadingSkeleton } from '@/components/ui/skeleton';
 import { useLocationFilter } from '@/contexts/location-filter-context';
 import { isListed } from '@/lib/restaurant-visibility';
+import { recencyWeightedOrder, getFeedSeed } from '@/lib/feed-order';
 import { useSettings } from '@/contexts/settings-context';
 import { useFavorites } from '@/contexts/favorites-context';
 import { endpoints } from '@/lib/config';
@@ -66,9 +67,19 @@ export function HomePageNew() {
   // Feeling Lucky — shuffle seed (null = default order, number = shuffled)
   const [shuffleSeed, setShuffleSeed] = useState<number | null>(null);
 
-  // Sort: default server order is the latest review; 'added' shows places by
-  // when they joined the site (created_at), newest first
-  const [sortMode, setSortMode] = useState<'review' | 'added'>('review');
+  // Probabilistic feed seed: kept for this browser tab (back and refresh keep
+  // the order and scroll position); a new tab or later visit gets a fresh mix.
+  const [feedSeed] = useState(() => {
+    let storage: Storage | null = null;
+    try { storage = typeof window !== 'undefined' ? window.sessionStorage : null; } catch { storage = null; }
+    return getFeedSeed(storage);
+  });
+  // "Now" for recency weights, fixed per mount so the order doesn't drift.
+  const [feedNow] = useState(() => Date.now());
+
+  // Sort: 'feed' is the default probabilistic feed (recency-weighted);
+  // 'added' shows places by when they joined the site (created_at), newest first
+  const [sortMode, setSortMode] = useState<'feed' | 'added'>('feed');
 
   const handleShuffle = useCallback(() => {
     setShuffleSeed(Date.now());
@@ -222,10 +233,15 @@ export function HomePageNew() {
       result = [...result].sort((a, b) =>
         (b.created_at || '').localeCompare(a.created_at || '')
       );
+    } else {
+      // Default: recency-weighted probabilistic order. Recently added places
+      // are more likely to appear near the top, but the mix changes on every
+      // visit (fresh feedSeed per page load) so the feed stays alive.
+      result = recencyWeightedOrder(result, feedSeed, feedNow);
     }
 
     return result;
-  }, [allRestaurants, searchQuery, selectedCreator, locMode, locCity, locNeighborhood, locLat, locLng, settings.showOnlyIsrael, shuffleSeed, sortMode]);
+  }, [allRestaurants, searchQuery, selectedCreator, locMode, locCity, locNeighborhood, locLat, locLng, settings.showOnlyIsrael, shuffleSeed, sortMode, feedSeed, feedNow]);
 
   // Slice for progressive rendering
   const visibleRestaurants = useMemo(
@@ -337,8 +353,9 @@ export function HomePageNew() {
           headerActions={
             <div className="flex items-center shrink-0 gap-2">
               <button
-                onClick={() => setSortMode((m) => (m === 'added' ? 'review' : 'added'))}
-                aria-label={sortMode === 'added' ? 'מיין לפי הביקורת האחרונה' : 'מיין לפי נוספו לאחרונה'}
+                onClick={() => setSortMode((m) => (m === 'added' ? 'feed' : 'added'))}
+                aria-label={sortMode === 'added' ? 'בטל מיון לפי נוספו לאחרונה' : 'מיין לפי נוספו לאחרונה'}
+                aria-pressed={sortMode === 'added'}
                 className={`flex items-center justify-center h-9 gap-1.5 text-sm font-medium transition-colors ${
                   sortMode === 'added'
                     ? 'px-3 bg-[var(--color-accent)] text-[var(--color-on-accent)] rounded-full border-2 border-[var(--color-ink)]'
