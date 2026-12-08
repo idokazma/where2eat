@@ -2,7 +2,7 @@
 
 import { useState, useEffect, useMemo, useCallback } from 'react';
 import { useRouter } from 'next/navigation';
-import { Search, Shuffle, X } from 'lucide-react';
+import { CalendarClock, Search, Shuffle, X } from 'lucide-react';
 import { Restaurant, getCoordinates } from '@/types/restaurant';
 import { PageLayout } from '@/components/layout';
 import { LocationFilter, CreatorFilter, ActiveFilterTags, type ActiveFilterTag } from '@/components/filters';
@@ -65,6 +65,10 @@ export function HomePageNew() {
 
   // Feeling Lucky — shuffle seed (null = default order, number = shuffled)
   const [shuffleSeed, setShuffleSeed] = useState<number | null>(null);
+
+  // Sort: default server order is the latest review; 'added' shows places by
+  // when they joined the site (created_at), newest first
+  const [sortMode, setSortMode] = useState<'review' | 'added'>('review');
 
   const handleShuffle = useCallback(() => {
     setShuffleSeed(Date.now());
@@ -212,10 +216,16 @@ export function HomePageNew() {
         r,
         rand: Math.sin(shuffleSeed + i * 127.1) * 43758.5453 % 1,
       })).sort((a, b) => a.rand - b.rand).map(({ r }) => r);
+    } else if (sortMode === 'added') {
+      // Last added: when the place joined the site, newest first. created_at
+      // is "YYYY-MM-DD HH:MM:SS", so plain string compare is chronological.
+      result = [...result].sort((a, b) =>
+        (b.created_at || '').localeCompare(a.created_at || '')
+      );
     }
 
     return result;
-  }, [allRestaurants, searchQuery, selectedCreator, locMode, locCity, locNeighborhood, locLat, locLng, settings.showOnlyIsrael, shuffleSeed]);
+  }, [allRestaurants, searchQuery, selectedCreator, locMode, locCity, locNeighborhood, locLat, locLng, settings.showOnlyIsrael, shuffleSeed, sortMode]);
 
   // Slice for progressive rendering
   const visibleRestaurants = useMemo(
@@ -325,7 +335,19 @@ export function HomePageNew() {
           onLoadMore={handleLoadMore}
           className="mt-2 pb-8"
           headerActions={
-            <div className="flex items-center shrink-0">
+            <div className="flex items-center shrink-0 gap-2">
+              <button
+                onClick={() => setSortMode((m) => (m === 'added' ? 'review' : 'added'))}
+                aria-label={sortMode === 'added' ? 'מיין לפי הביקורת האחרונה' : 'מיין לפי נוספו לאחרונה'}
+                className={`flex items-center justify-center h-9 gap-1.5 text-sm font-medium transition-colors ${
+                  sortMode === 'added'
+                    ? 'px-3 bg-[var(--color-accent)] text-[var(--color-on-accent)] rounded-full border-2 border-[var(--color-ink)]'
+                    : 'w-9 bg-[var(--color-surface-elevated)] text-[var(--color-ink)] border-2 border-[var(--color-ink)] rounded-full'
+                }`}
+              >
+                <CalendarClock className="w-4 h-4" />
+                {sortMode === 'added' && <span>נוסף לאחרונה</span>}
+              </button>
               <button
                 onClick={handleShuffle}
                 aria-label="ערבב"

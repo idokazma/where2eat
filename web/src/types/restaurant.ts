@@ -81,6 +81,8 @@ export interface Restaurant {
   image_url?: string | null;
   og_image_url?: string | null;
   published_at?: string | null;
+  /** When the place was added to the site ("YYYY-MM-DD HH:MM:SS"), for last-added sorting. */
+  created_at?: string | null;
   instagram_url?: string | null;
   mention_level?: 'נטעם' | 'הוזכר' | null;
   host_quotes?: string[];

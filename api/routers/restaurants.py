@@ -461,6 +461,9 @@ async def search_restaurants(
                 return r.get("cuisine_type") or ""
             elif sort_by == "rating":
                 return (r.get("rating") or {}).get("google_rating", 0) or 0
+            elif sort_by == "created_at":
+                # When the place was added to the site, not the latest review date
+                return r.get("created_at") or ""
             elif sort_by == "published_at":
                 return r.get("published_at") or (r.get("episode_info") or {}).get("published_at") or (r.get("episode_info") or {}).get("analysis_date") or ""
             else:  # analysis_date
