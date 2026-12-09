@@ -1,0 +1,76 @@
+# ============================================================================
+# Scheduled off-site backup of the where2eat SQLite database (encrypted).
+#
+# The database holds admin_users (emails, password hashes) and admin_sessions.
+# This repository is PUBLIC, and artifacts of a public repository can be
+# downloaded by any logged-in GitHub user, so the backup is encrypted
+# (AES-256, PBKDF2) before it is uploaded. Never upload the plain .db file.
+#
+# SETUP (one-time):
+#   1. Move this file to:  .github/workflows/backup.yml
+#      (it lives in ops/ because the automation token that opened this PR
+#       lacks the `workflow` scope and cannot push workflow files)
+#   2. Create an encryption key, e.g.:  openssl rand -base64 32
+#      Keep a copy OUTSIDE GitHub (password manager). Without it the
+#      backups cannot be opened; GitHub secrets cannot be read back.
+#   3. In the repo: Settings -> Secrets and variables -> Actions ->
+#      New repository secret, three times:
+#        BACKUP_ADMIN_EMAIL     = the admin login email used on the site
+#        BACKUP_ADMIN_PASSWORD  = the admin password
+#        BACKUP_ENCRYPTION_KEY  = the key from step 2
+#   4. Done. The workflow runs daily at 03:17 UTC and on demand via
+#      "Run workflow" in the Actions tab.
+#
+# RESTORE: download the artifact, unzip it, then:
+#   openssl enc -d -aes-256-cbc -pbkdf2 -iter 600000 \
+#     -in where2eat-backup-YYYY-MM-DD.db.enc -out where2eat.db
+#   (it asks for the key)
+# ============================================================================
+name: Database backup
+
+on:
+  schedule:
+    - cron: '17 3 * * *'   # daily, 03:17 UTC
+  workflow_dispatch: {}
+
+permissions: {}
+
+jobs:
+  backup:
+    runs-on: ubuntu-latest
+    steps:
+      - name: Download, check and encrypt the SQLite backup
+        env:
+          ADMIN_EMAIL: ${{ secrets.BACKUP_ADMIN_EMAIL }}
+          ADMIN_PASSWORD: ${{ secrets.BACKUP_ADMIN_PASSWORD }}
+          BACKUP_ENCRYPTION_KEY: ${{ secrets.BACKUP_ENCRYPTION_KEY }}
+          API_URL: https://where2eat-production.up.railway.app
+        run: |
+          set -euo pipefail
+          : "${BACKUP_ENCRYPTION_KEY:?BACKUP_ENCRYPTION_KEY secret is missing; refusing to upload an unencrypted backup}"
+          # Build the login body with a JSON encoder so any password works.
+          BODY=$(python3 -c 'import json, os; print(json.dumps({"email": os.environ["ADMIN_EMAIL"], "password": os.environ["ADMIN_PASSWORD"]}))')
+          TOKEN=$(curl -fsS -X POST "$API_URL/api/admin/auth/login" \
+            -H 'Content-Type: application/json' --data-binary "$BODY" \
+            | python3 -c 'import sys, json; d=json.load(sys.stdin); print(d.get("access_token") or d.get("token"))')
+          echo "::add-mask::$TOKEN"
+          OUT="where2eat-backup-$(date +%F).db.enc"
+          curl -fsS -H "Authorization: Bearer $TOKEN" -o backup.db "$API_URL/api/admin/backup/database"
+          ls -lh backup.db
+          python3 -c "import sqlite3; c=sqlite3.connect('backup.db'); print('restaurants:', c.execute('SELECT COUNT(*) FROM restaurants').fetchone()[0])"
+          openssl enc -aes-256-cbc -pbkdf2 -iter 600000 -salt \
+            -in backup.db -out "$OUT" -pass env:BACKUP_ENCRYPTION_KEY
+          # Prove the encrypted file opens with the key before keeping it.
+          openssl enc -d -aes-256-cbc -pbkdf2 -iter 600000 \
+            -in "$OUT" -out roundtrip.db -pass env:BACKUP_ENCRYPTION_KEY
+          cmp backup.db roundtrip.db
+          rm -f backup.db roundtrip.db
+          ls -lh "$OUT"
+
+      - name: Store encrypted backup artifact (30 days)
+        uses: actions/upload-artifact@v4
+        with:
+          name: where2eat-db-${{ github.run_id }}
+          path: where2eat-backup-*.db.enc
+          if-no-files-found: error
+          retention-days: 30
