@@ -95,23 +95,37 @@ export function HomePageNew() {
   // Favorites context
   const { setAllRestaurants: setFavoriteContext } = useFavorites();
 
-  // Fetch all restaurants once
+  // First feed page: small enough that cards render almost immediately.
+  // Preloaded from the HTML (see the <link rel="preload"> below), so the
+  // request usually starts while the JS is still downloading.
+  const FIRST_PAGE_PARAMS: Record<string, string> = { page: '1', limit: '30' };
+
+  // Fetch the feed in two stages: a small first page for instant cards,
+  // then the full slim list in the background so search and filters cover
+  // every restaurant.
   const loadAll = useCallback(async () => {
     setIsLoading(true);
     setError(null);
     try {
-      const params: Record<string, string> = { page: '1', limit: '500' };
-      const response = await fetch(endpoints.restaurants.search(params));
-      const data = await response.json();
+      const first = await fetch(endpoints.restaurants.feed(FIRST_PAGE_PARAMS));
+      const firstData = await first.json();
+      if (firstData.restaurants) {
+        setAllRestaurants(firstData.restaurants);
+        setFavoriteContext(firstData.restaurants);
+      }
+      setIsLoading(false);
+
+      const full = await fetch(endpoints.restaurants.feed({ page: '1', limit: '500' }));
+      const data = await full.json();
       if (data.restaurants) {
         setAllRestaurants(data.restaurants);
         setFavoriteContext(data.restaurants);
       }
     } catch {
       setError('לא ניתן לטעון מסעדות');
-    } finally {
       setIsLoading(false);
     }
+    // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [setFavoriteContext]);
 
   useEffect(() => {
@@ -272,9 +286,21 @@ export function HomePageNew() {
     activeTags.push({ key: 'creator', label: selectedCreator, clear: () => setSelectedCreator(null) });
   }
 
+  // Starts the first feed request while the JS is still downloading: React
+  // hoists this <link> into <head>, including in the prerendered HTML.
+  const feedPreload = (
+    <link
+      rel="preload"
+      as="fetch"
+      href={endpoints.restaurants.feed(FIRST_PAGE_PARAMS)}
+      crossOrigin="anonymous"
+    />
+  );
+
   if (isLoading) {
     return (
       <PageLayout showHeader showBottomNav>
+        {feedPreload}
         <PageLoadingSkeleton />
       </PageLayout>
     );
@@ -283,6 +309,7 @@ export function HomePageNew() {
   if (error) {
     return (
       <PageLayout showHeader showBottomNav>
+        {feedPreload}
         <div className="flex items-center justify-center min-h-[60vh]">
           <div className="text-center px-4">
             <p className="text-lg font-medium text-[var(--color-negative)]">{error}</p>

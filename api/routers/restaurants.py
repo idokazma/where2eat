@@ -12,7 +12,8 @@ from pathlib import Path
 from typing import Optional, List
 from datetime import datetime
 
-from fastapi import APIRouter, HTTPException, Query, Depends
+from fastapi import APIRouter, HTTPException, Query, Depends, Request
+from fastapi.responses import JSONResponse, Response
 from routers.admin import require_role
 
 try:
@@ -180,6 +181,41 @@ def load_all_restaurants() -> List[dict]:
     return load_all_restaurants_json()
 
 
+# ---------------------------------------------------------------------------
+# In-memory cache over the full restaurant load
+# ---------------------------------------------------------------------------
+# Every request used to re-read and rebuild all restaurants from SQLite
+# (multi-second spikes under load). The load result is cached in process
+# memory and rebuilt only when the SQLite file changes (admin edits, pipeline
+# writes); the per-request cost is one file stat.
+
+_restaurants_cache: dict = {"key": None, "data": None}
+
+
+def _sqlite_cache_key():
+    """(mtime_ns, size) of the pipeline SQLite file, or None when not on SQLite."""
+    try:
+        db_file = _get_data_directory() / "where2eat.db"
+        if db_file.exists():
+            st = db_file.stat()
+            return (st.st_mtime_ns, st.st_size)
+    except OSError:
+        pass
+    return None
+
+
+def load_all_restaurants_cached() -> List[dict]:
+    """load_all_restaurants with mtime-based in-memory caching."""
+    key = _sqlite_cache_key()
+    if key is None:
+        # Not on native SQLite (tests, JSON fallback): no caching.
+        return load_all_restaurants()
+    if _restaurants_cache["key"] != key or _restaurants_cache["data"] is None:
+        _restaurants_cache["data"] = load_all_restaurants()
+        _restaurants_cache["key"] = key
+    return _restaurants_cache["data"]
+
+
 def load_all_restaurants_json() -> List[dict]:
     """Load all restaurants from JSON files."""
     ensure_data_dir()
@@ -334,8 +370,8 @@ async def search_restaurants(
             except Exception as e:
                 print(f"Warning: SQLAlchemy error, falling back: {e}")
 
-    # Load from SQLite (pipeline storage) or JSON files
-    restaurants = load_all_restaurants()
+    # Load from SQLite (pipeline storage) or JSON files (cached)
+    restaurants = load_all_restaurants_cached()
 
     # Apply filters
     filtered = restaurants
@@ -501,6 +537,100 @@ async def search_restaurants(
         restaurants=paginated,
         timeline_data=timeline_data,
         analytics=analytics,
+    )
+
+
+# ---------------------------------------------------------------------------
+# Slim discovery-feed endpoint
+# ---------------------------------------------------------------------------
+# The discovery feed used to download the full restaurant records (~1.9 MB)
+# before rendering a single card. This endpoint returns only the fields the
+# feed cards render or filter on, paginated, so a first screenful is tens of
+# KB. ETag/no-cache lets repeat visits revalidate with a cheap 304.
+
+_FEED_TOP_FIELDS = (
+    "id", "name_hebrew", "name_english", "cuisine_type", "price_range",
+    "status", "is_closing", "created_at", "published_at", "location",
+    "latitude", "longitude", "country", "image_url", "og_image_url",
+    "instagram_url", "engaging_quote", "host_comments", "host_quotes",
+    "host_opinion", "mention_level", "mention_timestamp_seconds",
+    "mention_context", "rating", "video_id", "video_url",
+    "youtube_timestamped_url", "episode_id", "google_place_id",
+    "stored_photos",
+)
+
+_FEED_EPISODE_FIELDS = (
+    "video_id", "video_url", "channel_name", "title", "published_at",
+    "analysis_date",
+)
+
+_FEED_MENTION_FIELDS = (
+    "video_id", "youtube_url", "channel_name", "timestamp_seconds",
+    "episode_title", "mention_level",
+)
+
+_FEED_GOOGLE_PLACES_FIELDS = ("place_id", "google_name", "google_url")
+
+_FEED_PHOTO_FIELDS = (
+    "photo_reference", "photo_url", "width", "height", "is_owner_photo",
+)
+
+
+def _pick(d: dict, fields) -> dict:
+    return {k: d[k] for k in fields if d.get(k) is not None}
+
+
+def _to_feed_card(r: dict) -> dict:
+    """Project a full restaurant record onto the fields the feed needs."""
+    card = _pick(r, _FEED_TOP_FIELDS)
+    if r.get("episode_info"):
+        card["episode_info"] = _pick(r["episode_info"], _FEED_EPISODE_FIELDS)
+    if r.get("google_places"):
+        card["google_places"] = _pick(r["google_places"], _FEED_GOOGLE_PLACES_FIELDS)
+    if r.get("photos"):
+        card["photos"] = [_pick(p, _FEED_PHOTO_FIELDS) for p in r["photos"]]
+    if r.get("mentions"):
+        card["mentions"] = [_pick(m, _FEED_MENTION_FIELDS) for m in r["mentions"]]
+    return card
+
+
+@router.get(
+    "/feed",
+    summary="Slim paginated feed for the discovery page",
+    description="Card fields only, newest reviews first, with ETag revalidation.",
+)
+async def restaurant_feed(
+    request: Request,
+    page: int = Query(1, ge=1, description="Page number"),
+    limit: int = Query(30, ge=1, le=500, description="Items per page"),
+):
+    restaurants = load_all_restaurants_cached()
+    listed = [r for r in restaurants if not r.get("is_hidden")]
+    listed.sort(
+        key=lambda r: r.get("published_at")
+        or (r.get("episode_info") or {}).get("published_at")
+        or (r.get("episode_info") or {}).get("analysis_date")
+        or "",
+        reverse=True,
+    )
+
+    cache_key = _sqlite_cache_key()
+    version = cache_key[0] if cache_key else 0
+    etag = f'W/"{version}-{len(listed)}-{page}-{limit}"'
+    if request.headers.get("if-none-match") == etag:
+        return Response(status_code=304)
+
+    start = (page - 1) * limit
+    items = [_to_feed_card(r) for r in listed[start : start + limit]]
+    return JSONResponse(
+        {
+            "restaurants": items,
+            "total": len(listed),
+            "page": page,
+            "limit": limit,
+            "total_pages": (len(listed) + limit - 1) // limit,
+        },
+        headers={"ETag": etag, "Cache-Control": "no-cache"},
     )
 
 
