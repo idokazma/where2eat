@@ -849,3 +849,54 @@ async def get_restaurant_verification(
             "analysis_date": restaurant.get("episode_info", {}).get("analysis_date", "")
         }
     }
+
+
+@router.get(
+    "/backup/database",
+    summary="Download a consistent copy of the SQLite database (admin)",
+    description=(
+        "Creates a point-in-time consistent copy of the production SQLite "
+        "database with VACUUM INTO and returns it as a file download. "
+        "Intended for scheduled off-site backups (e.g. a GitHub Action). "
+        "Requires admin role."
+    ),
+)
+async def download_database_backup(
+    user: dict = Depends(require_role(["admin", "super_admin"])),
+):
+    import sqlite3
+    import tempfile
+    from fastapi.responses import FileResponse
+    from starlette.background import BackgroundTask
+
+    # Imported lazily: routers.restaurants imports require_role from this
+    # module, so a top-level import here would be circular.
+    from routers.restaurants import _get_data_directory
+
+    db_path = _get_data_directory() / "where2eat.db"
+    if not db_path.exists():
+        raise HTTPException(status_code=404, detail="SQLite database not found")
+
+    # VACUUM INTO produces a consistent copy even while the app is writing,
+    # and refuses to overwrite an existing file.
+    fd, tmp_path = tempfile.mkstemp(prefix="where2eat-backup-", suffix=".db")
+    os.close(fd)
+    os.unlink(tmp_path)
+    try:
+        conn = sqlite3.connect(str(db_path))
+        try:
+            conn.execute("VACUUM INTO ?", (tmp_path,))
+        finally:
+            conn.close()
+    except Exception as e:
+        if os.path.exists(tmp_path):
+            os.unlink(tmp_path)
+        raise HTTPException(status_code=500, detail=f"Backup failed: {e}")
+
+    filename = f"where2eat-backup-{datetime.utcnow().strftime('%Y-%m-%d')}.db"
+    return FileResponse(
+        tmp_path,
+        media_type="application/octet-stream",
+        filename=filename,
+        background=BackgroundTask(os.unlink, tmp_path),
+    )

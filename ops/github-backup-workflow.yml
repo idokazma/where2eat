@@ -1,0 +1,56 @@
+# ============================================================================
+# Scheduled off-site backup of the where2eat SQLite database.
+#
+# SETUP (one-time, ~2 minutes):
+#   1. Move this file to:  .github/workflows/backup.yml
+#      (it lives in ops/ because the automation token that opened this PR
+#       lacks the `workflow` scope and cannot push workflow files)
+#   2. In the repo: Settings -> Secrets and variables -> Actions ->
+#      New repository secret, twice:
+#        BACKUP_ADMIN_EMAIL    = the admin login email used on the site
+#        BACKUP_ADMIN_PASSWORD = the admin password
+#   3. Done. The workflow runs daily at 03:17 UTC and on demand via
+#      "Run workflow" in the Actions tab.
+#
+# Each run downloads a consistent copy of the production database
+# (VACUUM INTO, safe while the app is writing) and keeps it as a build
+# artifact for 30 days. Cost: $0 on the free GitHub Actions allowance.
+# NOTE: if this repository is public, artifacts are downloadable by any
+# logged-in GitHub user. In that case, prefer running this workflow from a
+# private repository instead.
+# ============================================================================
+name: Database backup
+
+on:
+  schedule:
+    - cron: '17 3 * * *'   # daily, 03:17 UTC
+  workflow_dispatch: {}
+
+permissions: {}
+
+jobs:
+  backup:
+    runs-on: ubuntu-latest
+    steps:
+      - name: Download SQLite backup
+        env:
+          ADMIN_EMAIL: ${{ secrets.BACKUP_ADMIN_EMAIL }}
+          ADMIN_PASSWORD: ${{ secrets.BACKUP_ADMIN_PASSWORD }}
+          API_URL: https://where2eat-production.up.railway.app
+        run: |
+          set -euo pipefail
+          TOKEN=$(curl -fsS -X POST "$API_URL/api/admin/auth/login" \
+            -H 'Content-Type: application/json' \
+            -d "{\"email\":\"$ADMIN_EMAIL\",\"password\":\"$ADMIN_PASSWORD\"}" \
+            | python3 -c 'import sys, json; d=json.load(sys.stdin); print(d.get("access_token") or d.get("token"))')
+          OUT="where2eat-backup-$(date +%F).db"
+          curl -fsS -H "Authorization: Bearer $TOKEN" -o "$OUT" "$API_URL/api/admin/backup/database"
+          ls -lh "$OUT"
+          python3 -c "import sqlite3; c=sqlite3.connect('$OUT'); print('restaurants:', c.execute('SELECT COUNT(*) FROM restaurants').fetchone()[0])"
+
+      - name: Store backup artifact (30 days)
+        uses: actions/upload-artifact@v4
+        with:
+          name: where2eat-db-${{ github.run_id }}
+          path: where2eat-backup-*.db
+          retention-days: 30
