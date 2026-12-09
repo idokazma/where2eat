@@ -3,7 +3,7 @@ import {
   recencyWeight,
   recencyWeightedOrder,
   parseCreatedAtMs,
-  getFeedSeed,
+  pageLoadFeedSeed,
 } from '../feed-order';
 
 const NOW = Date.parse('2026-12-08T12:00:00');
@@ -93,36 +93,20 @@ describe('recencyWeightedOrder', () => {
   });
 });
 
-describe('getFeedSeed', () => {
-  const memoryStorage = () => {
-    const m = new Map<string, string>();
-    return {
-      getItem: (k: string) => m.get(k) ?? null,
-      setItem: (k: string, v: string) => { m.set(k, v); },
-    };
-  };
-
-  it('keeps the same seed for the tab, so back and refresh keep the order', () => {
-    const s = memoryStorage();
-    expect(getFeedSeed(s)).toBe(getFeedSeed(s));
+describe('pageLoadFeedSeed', () => {
+  it('returns the same seed for the whole page load, so going back to the feed keeps its order', () => {
+    expect(pageLoadFeedSeed()).toBe(pageLoadFeedSeed());
   });
 
-  it('gives a new tab (fresh storage) its own seed', () => {
-    const seeds = new Set(Array.from({ length: 5 }, () => getFeedSeed(memoryStorage())));
+  it('draws a new seed on a new page load (refresh)', () => {
+    const seeds = new Set<number>();
+    for (let i = 0; i < 5; i++) {
+      jest.isolateModules(() => {
+        // A fresh module instance stands in for a full page load.
+        // eslint-disable-next-line @typescript-eslint/no-require-imports
+        seeds.add(require('../feed-order').pageLoadFeedSeed());
+      });
+    }
     expect(seeds.size).toBeGreaterThan(1);
-  });
-
-  it('still returns a seed when storage throws', () => {
-    const broken = {
-      getItem: () => { throw new Error('blocked'); },
-      setItem: () => { throw new Error('blocked'); },
-    };
-    expect(Number.isFinite(getFeedSeed(broken))).toBe(true);
-  });
-
-  it('ignores a stored value that is not a number', () => {
-    const s = memoryStorage();
-    s.setItem('w2e-feed-seed', 'abc');
-    expect(Number.isFinite(getFeedSeed(s))).toBe(true);
   });
 });

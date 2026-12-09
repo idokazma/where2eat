@@ -65,28 +65,12 @@ export function recencyWeightedOrder<T extends FeedOrderInput>(
     .map(({ item }) => item);
 }
 
-export interface SeedStorage {
-  getItem(key: string): string | null;
-  setItem(key: string, value: string): void;
-}
+// One seed per page load, held in module memory. A refresh or any full page
+// load starts a fresh module and draws a new mix; going back to the feed from
+// a restaurant page (client-side navigation) keeps the same order.
+let loadSeed: number | null = null;
 
-const FEED_SEED_KEY = 'w2e-feed-seed';
-
-// One seed per browser tab: going back from a restaurant page or refreshing
-// keeps the same order (and scroll position), while a new tab or a later
-// visit gets a fresh mix. Falls back to a fresh seed when storage is blocked.
-export function getFeedSeed(storage?: SeedStorage | null): number {
-  try {
-    const raw = storage?.getItem(FEED_SEED_KEY);
-    if (raw && Number.isFinite(Number(raw))) return Number(raw);
-  } catch {
-    // storage unavailable: use a fresh seed
-  }
-  const seed = Math.floor(Math.random() * 1e9);
-  try {
-    storage?.setItem(FEED_SEED_KEY, String(seed));
-  } catch {
-    // ignore
-  }
-  return seed;
+export function pageLoadFeedSeed(): number {
+  if (loadSeed === null) loadSeed = Math.floor(Math.random() * 1e9);
+  return loadSeed;
 }
