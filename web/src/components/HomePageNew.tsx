@@ -12,7 +12,7 @@ import { EpisodeCircles } from '@/components/stories/EpisodeCircles';
 import { PageLoadingSkeleton } from '@/components/ui/skeleton';
 import { useLocationFilter } from '@/contexts/location-filter-context';
 import { isListed } from '@/lib/restaurant-visibility';
-import { recencyWeightedOrder, pageLoadFeedSeed } from '@/lib/feed-order';
+import { recencyWeightedOrder, pageLoadFeedSeed, pinFirst } from '@/lib/feed-order';
 import { useSettings } from '@/contexts/settings-context';
 import { useFavorites } from '@/contexts/favorites-context';
 import { endpoints } from '@/lib/config';
@@ -54,6 +54,10 @@ export function HomePageNew() {
   const [allRestaurants, setAllRestaurants] = useState<Restaurant[]>([]);
   const [isLoading, setIsLoading] = useState(true);
   const [error, setError] = useState<string | null>(null);
+  // Total listed restaurants from the API, known from the first page on
+  const [feedTotal, setFeedTotal] = useState<number | null>(null);
+  // Cards from the first feed page: kept on top when the full list arrives
+  const [firstPageIds, setFirstPageIds] = useState<Set<string> | null>(null);
 
   // Progressive rendering — how many to show
   const [renderCount, setRenderCount] = useState(RENDER_BATCH);
@@ -92,23 +96,54 @@ export function HomePageNew() {
   // Favorites context
   const { setAllRestaurants: setFavoriteContext } = useFavorites();
 
-  // Fetch all restaurants once
+  // First feed page: small enough that cards render almost immediately.
+  // Preloaded from the HTML (see the <link rel="preload"> below), so the
+  // request usually starts while the JS is still downloading.
+  const FIRST_PAGE_PARAMS: Record<string, string> = { page: '1', limit: '30' };
+
+  // Fetch the feed in two stages: a small first page for instant cards,
+  // then the full slim list in the background so search and filters cover
+  // every restaurant.
+  // The slim feed endpoint, or the full search endpoint when the feed isn't
+  // available (e.g. the frontend deployed before the API).
+  const fetchFeed = async (params: Record<string, string>) => {
+    const res = await fetch(endpoints.restaurants.feed(params));
+    if (res.ok) return res.json();
+    const fallback = await fetch(endpoints.restaurants.search(params));
+    if (!fallback.ok) throw new Error(`feed ${res.status}, search ${fallback.status}`);
+    return fallback.json();
+  };
+
   const loadAll = useCallback(async () => {
     setIsLoading(true);
     setError(null);
     try {
-      const params: Record<string, string> = { page: '1', limit: '500' };
-      const response = await fetch(endpoints.restaurants.search(params));
-      const data = await response.json();
+      const firstData = await fetchFeed(FIRST_PAGE_PARAMS);
+      if (firstData.restaurants) {
+        setAllRestaurants(firstData.restaurants);
+        setFavoriteContext(firstData.restaurants);
+        setFirstPageIds(new Set(firstData.restaurants.map((r: Restaurant) => r.id)));
+      }
+      if (typeof firstData.total === 'number') setFeedTotal(firstData.total);
+      setIsLoading(false);
+    } catch {
+      setError('לא ניתן לטעון מסעדות');
+      setIsLoading(false);
+      return;
+    }
+
+    // Stage 2: if it fails, the first page stays on screen.
+    try {
+      const data = await fetchFeed({ page: '1', limit: '500' });
       if (data.restaurants) {
         setAllRestaurants(data.restaurants);
         setFavoriteContext(data.restaurants);
       }
+      if (typeof data.total === 'number') setFeedTotal(data.total);
     } catch {
-      setError('לא ניתן לטעון מסעדות');
-    } finally {
-      setIsLoading(false);
+      // keep the first page
     }
+    // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [setFavoriteContext]);
 
   useEffect(() => {
@@ -234,11 +269,12 @@ export function HomePageNew() {
       // Default: recency-weighted probabilistic order. Recently added places
       // are more likely to appear near the top, but the mix changes on every
       // visit (fresh feedSeed per page load) so the feed stays alive.
-      result = recencyWeightedOrder(result, feedSeed, feedNow);
+      // Cards already shown from the first page stay on top (same order).
+      result = pinFirst(recencyWeightedOrder(result, feedSeed, feedNow), firstPageIds);
     }
 
     return result;
-  }, [allRestaurants, searchQuery, selectedCreator, locMode, locCity, locNeighborhood, locLat, locLng, settings.showOnlyIsrael, shuffleSeed, sortMode, feedSeed, feedNow]);
+  }, [allRestaurants, searchQuery, selectedCreator, locMode, locCity, locNeighborhood, locLat, locLng, settings.showOnlyIsrael, shuffleSeed, sortMode, feedSeed, feedNow, firstPageIds]);
 
   // Slice for progressive rendering
   const visibleRestaurants = useMemo(
@@ -269,9 +305,21 @@ export function HomePageNew() {
     activeTags.push({ key: 'creator', label: selectedCreator, clear: () => setSelectedCreator(null) });
   }
 
+  // Starts the first feed request while the JS is still downloading: React
+  // hoists this <link> into <head>, including in the prerendered HTML.
+  const feedPreload = (
+    <link
+      rel="preload"
+      as="fetch"
+      href={endpoints.restaurants.feed(FIRST_PAGE_PARAMS)}
+      crossOrigin="anonymous"
+    />
+  );
+
   if (isLoading) {
     return (
       <PageLayout showHeader showBottomNav>
+        {feedPreload}
         <PageLoadingSkeleton />
       </PageLayout>
     );
@@ -280,6 +328,7 @@ export function HomePageNew() {
   if (error) {
     return (
       <PageLayout showHeader showBottomNav>
+        {feedPreload}
         <div className="flex items-center justify-center min-h-[60vh]">
           <div className="text-center px-4">
             <p className="text-lg font-medium text-[var(--color-negative)]">{error}</p>
@@ -300,7 +349,7 @@ export function HomePageNew() {
       showHeader
       showBottomNav
       showSearch={false}
-      headerRightContent={<span className="count-pill" aria-label="מספר מסעדות">{allRestaurants.length}</span>}
+      headerRightContent={<span className="count-pill" aria-label="מספר מסעדות">{feedTotal ?? allRestaurants.length}</span>}
     >
       {/* Episode story circles: the top of the main screen, Instagram-style */}
       <EpisodeCircles restaurants={allRestaurants} />

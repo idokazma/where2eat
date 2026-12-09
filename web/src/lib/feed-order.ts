@@ -74,3 +74,16 @@ export function pageLoadFeedSeed(): number {
   if (loadSeed === null) loadSeed = Math.floor(Math.random() * 1e9);
   return loadSeed;
 }
+
+// Stable partition: pinned items first, then the rest, each group keeping its
+// order. Used so the cards already on screen from the first feed page stay on
+// top when the full list arrives, instead of being pushed down by newcomers.
+export function pinFirst<T extends FeedOrderInput>(ordered: T[], pinnedIds: Set<string> | null): T[] {
+  if (!pinnedIds || pinnedIds.size === 0) return ordered;
+  const pinned: T[] = [];
+  const rest: T[] = [];
+  for (const item of ordered) {
+    (item.id && pinnedIds.has(item.id) ? pinned : rest).push(item);
+  }
+  return [...pinned, ...rest];
+}
