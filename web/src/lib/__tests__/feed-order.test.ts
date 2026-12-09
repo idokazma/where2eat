@@ -3,6 +3,7 @@ import {
   recencyWeight,
   recencyWeightedOrder,
   parseCreatedAtMs,
+  pinFirst,
   getFeedSeed,
 } from '../feed-order';
 
@@ -124,5 +125,18 @@ describe('getFeedSeed', () => {
     const s = memoryStorage();
     s.setItem('w2e-feed-seed', 'abc');
     expect(Number.isFinite(getFeedSeed(s))).toBe(true);
+  });
+});
+
+describe('pinFirst', () => {
+  const items = ['a', 'b', 'c', 'd', 'e'].map((id) => ({ id }));
+
+  it('moves the pinned items to the top, keeping the relative order of both groups', () => {
+    const r = pinFirst(items, new Set(['d', 'b']));
+    expect(r.map((i) => i.id)).toEqual(['b', 'd', 'a', 'c', 'e']);
+  });
+
+  it('returns the order unchanged when nothing is pinned', () => {
+    expect(pinFirst(items, null).map((i) => i.id)).toEqual(['a', 'b', 'c', 'd', 'e']);
   });
 });

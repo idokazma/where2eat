@@ -12,7 +12,7 @@ import { EpisodeCircles } from '@/components/stories/EpisodeCircles';
 import { PageLoadingSkeleton } from '@/components/ui/skeleton';
 import { useLocationFilter } from '@/contexts/location-filter-context';
 import { isListed } from '@/lib/restaurant-visibility';
-import { recencyWeightedOrder, getFeedSeed } from '@/lib/feed-order';
+import { recencyWeightedOrder, getFeedSeed, pinFirst } from '@/lib/feed-order';
 import { useSettings } from '@/contexts/settings-context';
 import { useFavorites } from '@/contexts/favorites-context';
 import { endpoints } from '@/lib/config';
@@ -54,6 +54,10 @@ export function HomePageNew() {
   const [allRestaurants, setAllRestaurants] = useState<Restaurant[]>([]);
   const [isLoading, setIsLoading] = useState(true);
   const [error, setError] = useState<string | null>(null);
+  // Total listed restaurants from the API, known from the first page on
+  const [feedTotal, setFeedTotal] = useState<number | null>(null);
+  // Cards from the first feed page: kept on top when the full list arrives
+  const [firstPageIds, setFirstPageIds] = useState<Set<string> | null>(null);
 
   // Progressive rendering — how many to show
   const [renderCount, setRenderCount] = useState(RENDER_BATCH);
@@ -112,18 +116,27 @@ export function HomePageNew() {
       if (firstData.restaurants) {
         setAllRestaurants(firstData.restaurants);
         setFavoriteContext(firstData.restaurants);
+        setFirstPageIds(new Set(firstData.restaurants.map((r: Restaurant) => r.id)));
       }
+      if (typeof firstData.total === 'number') setFeedTotal(firstData.total);
       setIsLoading(false);
+    } catch {
+      setError('לא ניתן לטעון מסעדות');
+      setIsLoading(false);
+      return;
+    }
 
+    // Stage 2: if it fails, the first page stays on screen.
+    try {
       const full = await fetch(endpoints.restaurants.feed({ page: '1', limit: '500' }));
       const data = await full.json();
       if (data.restaurants) {
         setAllRestaurants(data.restaurants);
         setFavoriteContext(data.restaurants);
       }
+      if (typeof data.total === 'number') setFeedTotal(data.total);
     } catch {
-      setError('לא ניתן לטעון מסעדות');
-      setIsLoading(false);
+      // keep the first page
     }
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [setFavoriteContext]);
@@ -251,11 +264,12 @@ export function HomePageNew() {
       // Default: recency-weighted probabilistic order. Recently added places
       // are more likely to appear near the top, but the mix changes on every
       // visit (fresh feedSeed per page load) so the feed stays alive.
-      result = recencyWeightedOrder(result, feedSeed, feedNow);
+      // Cards already shown from the first page stay on top (same order).
+      result = pinFirst(recencyWeightedOrder(result, feedSeed, feedNow), firstPageIds);
     }
 
     return result;
-  }, [allRestaurants, searchQuery, selectedCreator, locMode, locCity, locNeighborhood, locLat, locLng, settings.showOnlyIsrael, shuffleSeed, sortMode, feedSeed, feedNow]);
+  }, [allRestaurants, searchQuery, selectedCreator, locMode, locCity, locNeighborhood, locLat, locLng, settings.showOnlyIsrael, shuffleSeed, sortMode, feedSeed, feedNow, firstPageIds]);
 
   // Slice for progressive rendering
   const visibleRestaurants = useMemo(
@@ -330,7 +344,7 @@ export function HomePageNew() {
       showHeader
       showBottomNav
       showSearch={false}
-      headerRightContent={<span className="count-pill" aria-label="מספר מסעדות">{allRestaurants.length}</span>}
+      headerRightContent={<span className="count-pill" aria-label="מספר מסעדות">{feedTotal ?? allRestaurants.length}</span>}
     >
       {/* Episode story circles: the top of the main screen, Instagram-style */}
       <EpisodeCircles restaurants={allRestaurants} />
