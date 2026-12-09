@@ -109,3 +109,14 @@ describe("two-stage feed load", () => {
     expect(screen.queryByText("לא ניתן לטעון מסעדות")).toBeNull();
   });
 });
+
+it("falls back to the search endpoint when the feed endpoint is not available", async () => {
+  global.fetch = jest.fn((url: string) =>
+    url.includes("/api/restaurants/feed")
+      ? Promise.resolve({ ok: false, status: 404, json: async () => ({ detail: "Not Found" }) })
+      : Promise.resolve({ ok: true, json: async () => ({ restaurants: [place("fallback", "e1")], total: 1 }) }),
+  ) as jest.Mock;
+  renderHome();
+  expect(await screen.findByText("מקום fallback")).toBeInTheDocument();
+  expect(screen.queryByText("לא ניתן לטעון מסעדות")).toBeNull();
+});

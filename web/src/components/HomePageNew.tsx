@@ -12,7 +12,7 @@ import { EpisodeCircles } from '@/components/stories/EpisodeCircles';
 import { PageLoadingSkeleton } from '@/components/ui/skeleton';
 import { useLocationFilter } from '@/contexts/location-filter-context';
 import { isListed } from '@/lib/restaurant-visibility';
-import { recencyWeightedOrder, getFeedSeed, pinFirst } from '@/lib/feed-order';
+import { recencyWeightedOrder, pageLoadFeedSeed, pinFirst } from '@/lib/feed-order';
 import { useSettings } from '@/contexts/settings-context';
 import { useFavorites } from '@/contexts/favorites-context';
 import { endpoints } from '@/lib/config';
@@ -71,13 +71,10 @@ export function HomePageNew() {
   // Feeling Lucky — shuffle seed (null = default order, number = shuffled)
   const [shuffleSeed, setShuffleSeed] = useState<number | null>(null);
 
-  // Probabilistic feed seed: kept for this browser tab (back and refresh keep
-  // the order and scroll position); a new tab or later visit gets a fresh mix.
-  const [feedSeed] = useState(() => {
-    let storage: Storage | null = null;
-    try { storage = typeof window !== 'undefined' ? window.sessionStorage : null; } catch { storage = null; }
-    return getFeedSeed(storage);
-  });
+  // Probabilistic feed seed: fresh on every page load (every visit and every
+  // refresh shows a different mix), but kept when coming back to the feed
+  // from a restaurant page, so the visitor finds the same order.
+  const [feedSeed] = useState(pageLoadFeedSeed);
   // "Now" for recency weights, fixed per mount so the order doesn't drift.
   const [feedNow] = useState(() => Date.now());
 
@@ -107,12 +104,21 @@ export function HomePageNew() {
   // Fetch the feed in two stages: a small first page for instant cards,
   // then the full slim list in the background so search and filters cover
   // every restaurant.
+  // The slim feed endpoint, or the full search endpoint when the feed isn't
+  // available (e.g. the frontend deployed before the API).
+  const fetchFeed = async (params: Record<string, string>) => {
+    const res = await fetch(endpoints.restaurants.feed(params));
+    if (res.ok) return res.json();
+    const fallback = await fetch(endpoints.restaurants.search(params));
+    if (!fallback.ok) throw new Error(`feed ${res.status}, search ${fallback.status}`);
+    return fallback.json();
+  };
+
   const loadAll = useCallback(async () => {
     setIsLoading(true);
     setError(null);
     try {
-      const first = await fetch(endpoints.restaurants.feed(FIRST_PAGE_PARAMS));
-      const firstData = await first.json();
+      const firstData = await fetchFeed(FIRST_PAGE_PARAMS);
       if (firstData.restaurants) {
         setAllRestaurants(firstData.restaurants);
         setFavoriteContext(firstData.restaurants);
@@ -128,8 +134,7 @@ export function HomePageNew() {
 
     // Stage 2: if it fails, the first page stays on screen.
     try {
-      const full = await fetch(endpoints.restaurants.feed({ page: '1', limit: '500' }));
-      const data = await full.json();
+      const data = await fetchFeed({ page: '1', limit: '500' });
       if (data.restaurants) {
         setAllRestaurants(data.restaurants);
         setFavoriteContext(data.restaurants);
