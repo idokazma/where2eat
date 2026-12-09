@@ -861,9 +861,11 @@ async def get_restaurant_verification(
         "Requires admin role."
     ),
 )
-async def download_database_backup(
+def download_database_backup(
     user: dict = Depends(require_role(["admin", "super_admin"])),
 ):
+    # Sync on purpose: FastAPI runs it in the thread pool, so VACUUM INTO
+    # does not block other requests while the copy is made.
     import sqlite3
     import tempfile
     from fastapi.responses import FileResponse
