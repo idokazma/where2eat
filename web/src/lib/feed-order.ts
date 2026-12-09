@@ -64,3 +64,13 @@ export function recencyWeightedOrder<T extends FeedOrderInput>(
     .sort((a, b) => b.key - a.key)
     .map(({ item }) => item);
 }
+
+// One seed per page load, held in module memory. A refresh or any full page
+// load starts a fresh module and draws a new mix; going back to the feed from
+// a restaurant page (client-side navigation) keeps the same order.
+let loadSeed: number | null = null;
+
+export function pageLoadFeedSeed(): number {
+  if (loadSeed === null) loadSeed = Math.floor(Math.random() * 1e9);
+  return loadSeed;
+}

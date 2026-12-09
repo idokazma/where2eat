@@ -3,6 +3,7 @@ import {
   recencyWeight,
   recencyWeightedOrder,
   parseCreatedAtMs,
+  pageLoadFeedSeed,
 } from '../feed-order';
 
 const NOW = Date.parse('2026-12-08T12:00:00');
@@ -89,5 +90,23 @@ describe('recencyWeightedOrder', () => {
     }
     // old (w=0.5^12) beats month (w=0.5) with probability ~1/2000 per seed.
     expect(oldAboveMonth).toBeLessThan(seeds * 0.1);
+  });
+});
+
+describe('pageLoadFeedSeed', () => {
+  it('returns the same seed for the whole page load, so going back to the feed keeps its order', () => {
+    expect(pageLoadFeedSeed()).toBe(pageLoadFeedSeed());
+  });
+
+  it('draws a new seed on a new page load (refresh)', () => {
+    const seeds = new Set<number>();
+    for (let i = 0; i < 5; i++) {
+      jest.isolateModules(() => {
+        // A fresh module instance stands in for a full page load.
+        // eslint-disable-next-line @typescript-eslint/no-require-imports
+        seeds.add(require('../feed-order').pageLoadFeedSeed());
+      });
+    }
+    expect(seeds.size).toBeGreaterThan(1);
   });
 });
