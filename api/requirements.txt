@@ -30,3 +30,6 @@ Pillow>=10.4.0,<13
 
 # Read-only MCP server for ChatGPT/Gemini (api/mcp_server.py)
 mcp>=1.20,<2
+
+# Web chat (Claude Messages API)
+anthropic>=2.20,<3
