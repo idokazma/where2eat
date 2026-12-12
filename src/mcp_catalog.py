@@ -472,6 +472,27 @@ class Catalog:
         return {'found': True, 'restaurant': self._card(r, data['evidence'][r['id']]),
                 'answer_guidance': ANSWER_GUIDANCE}
 
+    def known_area(self, city: Optional[str] = None, neighborhood: Optional[str] = None) -> Dict[str, str]:
+        """The stored names for a city/neighborhood that exist in the catalog; unknown text is dropped.
+
+        An unknown city drops the whole area (the request did not come from the site's pickers).
+        A neighborhood must be in the given city, or anywhere when no city is given.
+        """
+        rows = self._load()['restaurants'].values()
+        c, n = _norm(city), _norm(neighborhood)
+        out: Dict[str, str] = {}
+        if c:
+            match = next((r['city'].strip() for r in rows if _norm(r.get('city')) == c), None)
+            if match is None:
+                return {}
+            out['city'] = match
+        if n:
+            match = next((r['neighborhood'].strip() for r in rows
+                          if _norm(r.get('neighborhood')) == n and (not c or _norm(r.get('city')) == c)), None)
+            if match is not None:
+                out['neighborhood'] = match
+        return out
+
     def whats_new(self, days: int = 30, city: Optional[str] = None, creator: Optional[str] = None,
                   limit: int = 10, neighborhood: Optional[str] = None, near_lat: Optional[float] = None,
                   near_lng: Optional[float] = None, radius_km: Optional[float] = None) -> Dict[str, Any]:
