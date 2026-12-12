@@ -98,18 +98,27 @@ def make(client, ledger, **kw):
 HISTORY = [{'role': 'user', 'content': 'מה חדש באזור שלי?'}]
 
 
-def test_plain_answer_uses_the_configured_model_low_effort_and_fallbacks(ledger):
-    client = FakeClient(response(text('שלום! איך אפשר לעזור?')))
+def test_plain_answer_uses_haiku_by_default_low_effort_without_fallbacks(ledger):
+    client = FakeClient(response(text('שלום! איך אפשר לעזור?'), model='claude-haiku-5-5'))
     out = make(client, ledger).reply(HISTORY)
     assert out == {'reply': 'שלום! איך אפשר לעזור?', 'restaurants': []}
     call = client.calls[0]
-    assert call['model'] == 'claude-opus-5-5'
+    assert call['model'] == 'claude-haiku-5-5'
     assert call['output_config'] == {'effort': 'low'}
-    assert call['fallbacks'] == 'default'
-    assert 'server-side-fallback-2026-07-01' in call['betas']
+    # Haiku has no server-side refusal fallback: sending the parameter would be rejected.
+    assert 'fallbacks' not in call and 'betas' not in call
     assert 'thinking' not in call or call['thinking'] == {'type': 'adaptive'}
     assert {t['name'] for t in call['tools']} == {'search_restaurants', 'whats_new', 'get_restaurant', 'list_creators'}
     assert call['system'][0]['cache_control'] == {'type': 'ephemeral'}
+
+
+def test_a_model_with_server_side_fallbacks_gets_them(ledger):
+    client = FakeClient(response(text('שלום')))
+    make(client, ledger, model='claude-opus-5-5').reply(HISTORY)
+    call = client.calls[0]
+    assert call['model'] == 'claude-opus-5-5'
+    assert call['fallbacks'] == 'default'
+    assert 'server-side-fallback-2026-07-01' in call['betas']
 
 
 def test_tool_loop_runs_the_catalog_and_returns_the_places_named_in_the_reply(ledger):
