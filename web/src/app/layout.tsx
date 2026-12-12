@@ -20,7 +20,7 @@ export const metadata: Metadata = {
     type: "website",
     siteName: "Where2Eat",
     title: "Where2Eat",
-    description: "מסעדות מומלצות מתוך פודקאסטים, מה שהפודיז אהבו ישר למפה",
+    description: "מה שהפודיז אהבו ישר על המפה",
     locale: "he_IL",
     images: [
       {
@@ -34,7 +34,7 @@ export const metadata: Metadata = {
   twitter: {
     card: "summary_large_image",
     title: "Where2Eat",
-    description: "מסעדות מומלצות מתוך פודקאסטים, מה שהפודיז אהבו ישר למפה",
+    description: "מה שהפודיז אהבו ישר על המפה",
     images: ["/og-image.png"],
   },
 };
