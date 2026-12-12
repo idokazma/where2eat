@@ -12,6 +12,25 @@ from contextlib import contextmanager
 import uuid
 
 
+def _decode_json_list(value):
+    """Decode a stored JSON list, unwrapping double encoding. None -> []."""
+    for _ in range(3):
+        if not isinstance(value, str):
+            break
+        try:
+            value = json.loads(value) if value.strip() else []
+        except (ValueError, TypeError):
+            return [value]
+    return value if value is not None else []
+
+
+def _encode_json_list(value):
+    """Encode a list for storage. A value that is already JSON text is not encoded twice."""
+    if isinstance(value, str):
+        value = _decode_json_list(value)
+    return json.dumps(value if value is not None else [])
+
+
 class Database:
     """SQLite database manager for Where2Eat."""
 
@@ -722,8 +741,8 @@ class Database:
                 kwargs.get('price_range'),
                 kwargs.get('host_opinion'),
                 kwargs.get('host_comments'),
-                json.dumps(kwargs.get('menu_items', [])),
-                json.dumps(kwargs.get('special_features', [])),
+                _encode_json_list(kwargs.get('menu_items', [])),
+                _encode_json_list(kwargs.get('special_features', [])),
                 contact_hours,
                 contact_phone,
                 contact_website,
@@ -904,8 +923,8 @@ class Database:
             restaurant['youtube_timestamped_url'] = video_url
 
         # Parse JSON fields
-        restaurant['menu_items'] = json.loads(restaurant.get('menu_items') or '[]')
-        restaurant['special_features'] = json.loads(restaurant.get('special_features') or '[]')
+        restaurant['menu_items'] = _decode_json_list(restaurant.get('menu_items'))
+        restaurant['special_features'] = _decode_json_list(restaurant.get('special_features'))
         restaurant['photos'] = json.loads(restaurant.get('photos') or '[]')
         # Handle double-encoded JSON (string inside JSON)
         if isinstance(restaurant['photos'], str):
@@ -1220,9 +1239,9 @@ class Database:
 
         # Handle JSON fields
         if 'menu_items' in kwargs:
-            kwargs['menu_items'] = json.dumps(kwargs['menu_items'])
+            kwargs['menu_items'] = _encode_json_list(kwargs['menu_items'])
         if 'special_features' in kwargs:
-            kwargs['special_features'] = json.dumps(kwargs['special_features'])
+            kwargs['special_features'] = _encode_json_list(kwargs['special_features'])
         if 'photos' in kwargs:
             kwargs['photos'] = json.dumps(kwargs['photos'])
 
