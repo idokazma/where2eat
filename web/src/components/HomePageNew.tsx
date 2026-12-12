@@ -9,6 +9,7 @@ import { LocationFilter, CreatorFilter, ActiveFilterTags, type ActiveFilterTag }
 import { DiscoveryFeed } from '@/components/feed';
 import { HomeHero } from '@/components/HomeHero';
 import { EpisodeCircles } from '@/components/stories/EpisodeCircles';
+import { ChatEntryButton } from '@/components/chat';
 import { PageLoadingSkeleton } from '@/components/ui/skeleton';
 import { useLocationFilter } from '@/contexts/location-filter-context';
 import { isListed } from '@/lib/restaurant-visibility';
@@ -353,6 +354,9 @@ export function HomePageNew() {
     >
       {/* Episode story circles: the top of the main screen, Instagram-style */}
       <EpisodeCircles restaurants={allRestaurants} />
+
+      {/* Floating entry to the chat; renders only when the server has chat turned on */}
+      <ChatEntryButton />
 
       {/* Hero */}
       <HomeHero />

@@ -45,6 +45,10 @@ export const endpoints = {
     },
     byId: (id: string) => getApiUrl(`/api/restaurants/${id}`),
   },
+  chat: {
+    status: () => getApiUrl('/api/chat/status'),
+    send: () => getApiUrl('/api/chat'),
+  },
   episodes: {
     list: (params?: Record<string, string>) => {
       const query = params ? `?${new URLSearchParams(params).toString()}` : '';

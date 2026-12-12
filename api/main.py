@@ -43,6 +43,7 @@ from models.analyze import DEFAULT_VIDEO_URL
 from routers.admin import require_role
 from routers.venue_images import router as venue_images_router
 from routers.place_photos import router as place_photos_router
+from routers.chat import router as chat_router
 from routers import (
     restaurants_router,
     analytics_router,
@@ -1033,6 +1034,8 @@ app.include_router(admin_maintenance_router)
 app.include_router(admin_subscriptions_router)
 app.include_router(admin_pipeline_router)
 app.include_router(episodes_router)
+# Web chat (off unless CHAT_ENABLED=true and ANTHROPIC_API_KEY is set)
+app.include_router(chat_router)
 
 
 @app.get("/api/subscriptions")
