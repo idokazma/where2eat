@@ -39,7 +39,7 @@ export function CompactRestaurantItem({
   const restaurantId = restaurant.id || restaurant.google_places?.place_id || restaurant.name_hebrew;
 
   return (
-    <div className="rounded-xl border border-[var(--color-border)] overflow-hidden bg-[var(--color-surface-elevated)]">
+    <div className="rounded-xl border-2 border-[var(--color-ink)] overflow-hidden bg-[var(--color-surface-elevated)]">
       {/* Compact row */}
       <button
         onClick={() => setExpanded(!expanded)}
@@ -73,6 +73,10 @@ export function CompactRestaurantItem({
             )}
           </div>
           <div className="flex items-center gap-1.5 text-xs text-[var(--color-ink-muted)] mt-0.5">
+            {restaurant.episode_info?.channel_name && (
+              <span className="truncate">{restaurant.episode_info.channel_name}</span>
+            )}
+            {restaurant.episode_info?.channel_name && restaurant.location?.city && <span>·</span>}
             {restaurant.location?.city && (
               <span className="flex items-center gap-0.5">
                 <MapPin className="w-3 h-3" />

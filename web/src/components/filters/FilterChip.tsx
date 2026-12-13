@@ -10,6 +10,8 @@ interface FilterChipProps {
   hasDropdown?: boolean;
   onClear?: () => void;
   onClick?: () => void;
+  /** Show only the icon (the label stays as the accessible name). */
+  iconOnly?: boolean;
   className?: string;
 }
 
@@ -21,6 +23,7 @@ export function FilterChip({
   hasDropdown = false,
   onClear,
   onClick,
+  iconOnly = false,
   className = '',
 }: FilterChipProps) {
   const stateClass = isActive ? 'active' : isSelected ? 'selected' : '';
@@ -28,13 +31,14 @@ export function FilterChip({
   return (
     <button
       onClick={onClick}
-      className={`filter-chip ${stateClass} ${className}`}
+      className={`filter-chip ${stateClass} ${iconOnly ? 'icon-only' : ''} ${className}`}
       type="button"
+      aria-label={iconOnly ? label : undefined}
     >
       {icon && <span className="flex-shrink-0">{icon}</span>}
-      <span>{label}</span>
+      {!iconOnly && <span>{label}</span>}
 
-      {isSelected && onClear ? (
+      {iconOnly ? null : isSelected && onClear ? (
         <span
           role="button"
           tabIndex={0}
@@ -49,7 +53,7 @@ export function FilterChip({
               onClear();
             }
           }}
-          className="flex-shrink-0 -mr-1 p-0.5 rounded-full hover:bg-[var(--color-accent)] hover:text-white transition-colors cursor-pointer"
+          className="flex-shrink-0 -mr-1 p-0.5 rounded-full hover:bg-[var(--color-accent)] hover:text-[var(--color-on-accent)] transition-colors cursor-pointer"
           aria-label="Clear filter"
         >
           <X className="w-3.5 h-3.5" />

@@ -11,7 +11,7 @@ from datetime import datetime
 from pathlib import Path
 from contextlib import asynccontextmanager
 
-from fastapi import FastAPI, HTTPException, Request
+from fastapi import Depends, FastAPI, HTTPException, Request
 from fastapi.middleware.cors import CORSMiddleware
 from starlette.middleware.base import BaseHTTPMiddleware
 from dotenv import load_dotenv
@@ -40,6 +40,10 @@ else:
 from models.analyze import DEFAULT_VIDEO_URL
 
 # Import routers
+from routers.admin import require_role
+from routers.venue_images import router as venue_images_router
+from routers.place_photos import router as place_photos_router
+from routers.chat import router as chat_router
 from routers import (
     restaurants_router,
     analytics_router,
@@ -51,6 +55,7 @@ from routers import (
     admin_subscriptions_router,
     admin_pipeline_router,
     episodes_router,
+    admin_maintenance_router,
 )
 
 
@@ -845,7 +850,9 @@ async def lifespan(app: FastAPI):
     seed_initial_data()
     # Start pipeline scheduler
     _pipeline_scheduler = start_pipeline_scheduler()
-    yield
+    # Read-only MCP endpoint for ChatGPT/Gemini (no-op unless MCP_ENABLED=true)
+    async with mcp_server.lifespan(_mcp_server):
+        yield
     # Shutdown: stop scheduler and cleanup
     if _pipeline_scheduler:
         print("[SHUTDOWN] Stopping pipeline scheduler...")
@@ -927,13 +934,20 @@ class OriginGateMiddleware(BaseHTTPMiddleware):
     the origin check for server-to-server use.
     """
 
-    EXEMPT_PREFIXES = ("/health", "/docs", "/openapi.json", "/api/photos")
+    EXEMPT_PREFIXES = ("/health", "/docs", "/openapi.json", "/api/photos", "/mcp", "/api/place-photos/")
 
     async def dispatch(self, request: Request, call_next):
         path = request.url.path
 
         # Always allow CORS preflight requests
         if request.method == "OPTIONS":
+            return await call_next(request)
+
+        # Public curated JPEGs must also load through Next's server-side optimizer.
+        # Upload has its own fail-closed Bearer auth before any body is consumed.
+        if (request.method == 'GET' and path.startswith('/api/venue-images/')) or (
+            request.method == 'POST' and path == '/api/admin/venue-images'
+        ):
             return await call_next(request)
 
         # Always allow exempt paths
@@ -997,6 +1011,18 @@ app.add_middleware(SecurityHeadersMiddleware)
 app.add_middleware(OriginGateMiddleware)
 
 # Include routers
+from cost_ledger import BudgetExceeded
+from fastapi.responses import JSONResponse
+
+@app.exception_handler(BudgetExceeded)
+async def budget_exceeded_handler(request: Request, exc: BudgetExceeded):
+    return JSONResponse(status_code=429, content={"detail": str(exc), "estimate_only": True})
+
+app.include_router(venue_images_router)
+app.include_router(place_photos_router)
+# Read-only MCP server at /mcp for ChatGPT and Gemini; off unless MCP_ENABLED=true.
+import mcp_server
+_mcp_server = mcp_server.mount(app)
 app.include_router(health_router)
 app.include_router(restaurants_router)
 app.include_router(analytics_router)
@@ -1004,9 +1030,12 @@ app.include_router(analyze_router)
 app.include_router(places_router)
 app.include_router(photos_router)
 app.include_router(admin_router)
+app.include_router(admin_maintenance_router)
 app.include_router(admin_subscriptions_router)
 app.include_router(admin_pipeline_router)
 app.include_router(episodes_router)
+# Web chat (off unless CHAT_ENABLED=true and ANTHROPIC_API_KEY is set)
+app.include_router(chat_router)
 
 
 @app.get("/api/subscriptions")
@@ -1151,7 +1180,7 @@ async def debug_pipeline():
 
 
 @app.post("/api/debug/clear-and-repoll")
-async def debug_clear_and_repoll():
+async def debug_clear_and_repoll(user: dict = Depends(require_role(["admin", "super_admin"]))):
     """Temporary: Clear queue and re-poll. Remove after debugging."""
     try:
         from database import get_database
@@ -1341,7 +1370,7 @@ async def deepdive_restaurant_detail(restaurant_id: str):
 
 
 @app.patch("/api/deepdive/restaurants/{restaurant_id}/visibility")
-async def toggle_restaurant_visibility(restaurant_id: str, request: Request):
+async def toggle_restaurant_visibility(restaurant_id: str, request: Request, user: dict = Depends(require_role(["editor", "admin", "super_admin"]))):
     """Toggle restaurant visibility (hide/unhide)."""
     from database import Database
 
@@ -1365,7 +1394,7 @@ async def toggle_restaurant_visibility(restaurant_id: str, request: Request):
 
 @app.post("/api/admin/deepdive/{video_id}/reprocess")
 @app.post("/api/deepdive/{video_id}/reprocess")
-async def reprocess_episode(video_id: str):
+async def reprocess_episode(video_id: str, user: dict = Depends(require_role(["editor", "admin", "super_admin"]))):
     """Re-queue a video for full pipeline reprocessing."""
     from database import Database
 
@@ -1392,14 +1421,13 @@ async def reprocess_episode(video_id: str):
             cursor.execute('''
                 UPDATE video_queue
                 SET status = 'queued', error_message = NULL,
-                    attempt_count = attempt_count + 1,
-                    updated_at = datetime('now')
+                    attempt_count = attempt_count + 1
                 WHERE video_id = ?
             ''', (video_id,))
         else:
             # Insert new queue entry
             cursor.execute('''
-                INSERT INTO video_queue (video_id, video_url, title, channel_name, status, priority, attempt_count, created_at, updated_at)
+                INSERT INTO video_queue (video_id, video_url, title, channel_name, status, priority, attempt_count, discovered_at, scheduled_for)
                 VALUES (?, ?, ?, ?, 'queued', 0, 1, datetime('now'), datetime('now'))
             ''', (video_id, episode.get('video_url', ''), episode.get('title', ''), episode.get('channel_name', '')))
         conn.commit()
@@ -1408,7 +1436,7 @@ async def reprocess_episode(video_id: str):
 
 
 @app.post("/api/deepdive/fix-data")
-async def fix_data():
+async def fix_data(user: dict = Depends(require_role(["admin", "super_admin"]))):
     """One-time fix: resolve raw photo references to URLs and fix wrong published_at dates."""
     import requests as http_requests
     from database import Database
@@ -1420,16 +1448,37 @@ async def fix_data():
     with db.get_connection() as conn:
         cursor = conn.cursor()
 
-        # Fix 1: Resolve raw photo references in image_url
-        cursor.execute("SELECT id, image_url, name_hebrew FROM restaurants WHERE image_url LIKE 'places/%'")
+        # Fix 1: Resolve photos for restaurants with raw refs or no image.
+        # Stored 'places/.../photos/<ref>' values go stale (media endpoint 400s),
+        # so fetch a fresh photo name from Place Details and resolve that instead.
+        cursor.execute("""
+            SELECT id, image_url, name_hebrew, google_place_id FROM restaurants
+            WHERE image_url LIKE 'places/%'
+               OR ((image_url IS NULL OR image_url = '')
+                   AND google_place_id IS NOT NULL AND google_place_id != '')
+        """)
         raw_photo_rows = cursor.fetchall()
 
         for row in raw_photo_rows:
             rid = row['id']
-            ref = row['image_url']
             name = row['name_hebrew']
+            place_id = row['google_place_id']
+            if not place_id and row['image_url']:
+                parts = row['image_url'].split('/')
+                place_id = parts[1] if len(parts) > 1 else None
+            if not place_id:
+                fixes['errors'].append(f"No place_id for {name} ({rid})")
+                continue
             try:
-                url = f"https://places.googleapis.com/v1/{ref}/media"
+                det = http_requests.get(
+                    f"https://places.googleapis.com/v1/places/{place_id}",
+                    headers={'X-Goog-Api-Key': api_key, 'X-Goog-FieldMask': 'photos'})
+                det.raise_for_status()
+                photos = det.json().get('photos') or []
+                if not photos:
+                    fixes['errors'].append(f"No photos for {name} ({rid})")
+                    continue
+                url = f"https://places.googleapis.com/v1/{photos[0]['name']}/media"
                 params = {'maxWidthPx': '800', 'skipHttpRedirect': 'true', 'key': api_key}
                 resp = http_requests.get(url, params=params)
                 resp.raise_for_status()

@@ -1,10 +1,12 @@
 'use client';
 
 import Link from 'next/link';
-import { Settings, Info, ChevronLeft } from 'lucide-react';
+import { Settings, Info, ChevronLeft, MapPin } from 'lucide-react';
 import { PageLayout } from '@/components/layout';
 
 const menuItems = [
+  { icon: MapPin, label: 'איפה אתה? לפי שכונות', href: '/areas' },
+  { icon: Info, label: 'מקורות מידע', href: '/data-sources' },
   {
     icon: Settings,
     label: 'הגדרות',
@@ -39,16 +41,6 @@ export default function MorePage() {
             );
           })}
         </nav>
-
-        {/* Admin link */}
-        <div className="mt-8 px-4">
-          <Link
-            href="/admin"
-            className="block p-4 rounded-lg bg-[var(--color-surface)] text-center text-sm text-[var(--color-ink-muted)]"
-          >
-            ניהול (Admin)
-          </Link>
-        </div>
 
         {/* Version */}
         <div className="mt-8 text-center">

@@ -62,7 +62,7 @@ class VideoQueueManager:
 
         # Check if video was already processed (exists in episodes table)
         episode = self.db.get_episode(video_id=video_id)
-        if episode is not None:
+        if episode is not None and episode.get('analysis_date'):
             with self.db.get_connection() as conn:
                 cursor = conn.cursor()
                 cursor.execute(
@@ -194,6 +194,7 @@ class VideoQueueManager:
 
     # Error patterns that indicate permanent failures (no point retrying)
     PERMANENT_FAILURE_PATTERNS = [
+        "Publication review required",  # Human review, not a transient/provider error.
         "Transcript not available",
         "Video unavailable",
         "Private video",
@@ -357,7 +358,7 @@ class VideoQueueManager:
 
         # Also skip silently if already in episodes
         episode = self.db.get_episode(video_id=video_id)
-        if episode is not None:
+        if episode is not None and episode.get('analysis_date'):
             return None
 
         queue_id = str(uuid.uuid4())

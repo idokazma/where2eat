@@ -21,7 +21,7 @@ const DEFAULTS: UserSettings = {
   radiusKm: null,
   theme: 'light',
   language: 'he',
-  feedLayout: '1-col',
+  feedLayout: '2-col',
 };
 
 export const RADIUS_OPTIONS = [0, 1, 5, 20] as const;

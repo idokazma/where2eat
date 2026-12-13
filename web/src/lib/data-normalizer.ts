@@ -58,6 +58,24 @@ export function normalizeMenuItems(items?: unknown[]): MenuItem[] {
   });
 }
 
+// Bare course words the extractor sometimes stores instead of dishes
+// (e.g. ["קינוח", "ראשונות", "עיקריות"]). They name no dish, so they are not shown.
+const GENERIC_COURSE_WORDS = new Set([
+  'קינוח', 'קינוחים', 'ראשונות', 'ראשונה', 'עיקריות', 'עיקרית',
+  'מנה ראשונה', 'מנות ראשונות', 'מנה עיקרית', 'מנות עיקריות',
+]);
+
+export function isGenericCourseWord(name?: string | null): boolean {
+  return !!name && GENERIC_COURSE_WORDS.has(name.trim());
+}
+
+/** Menu items that name a real dish. Items that are only a course word are dropped. */
+export function realMenuItems(items?: unknown[]): MenuItem[] {
+  return normalizeMenuItems(items).filter(
+    (item) => !!item && !!item.item_name && !isGenericCourseWord(item.item_name),
+  );
+}
+
 export function getPriceDisplay(priceRange?: string | null): string {
   const normalized = normalizePriceRange(priceRange);
   switch (normalized) {

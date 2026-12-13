@@ -2,6 +2,7 @@
 
 import { useState, useEffect, useCallback, useMemo, useRef } from 'react';
 import { useMutation, useQueryClient } from '@tanstack/react-query';
+import Link from 'next/link';
 import { Button } from '@/components/admin/ui/button';
 import { Input } from '@/components/admin/ui/input';
 import {
@@ -113,7 +114,7 @@ function getImageUrl(r: FeedRestaurant): string | null {
   if (r.photos?.length && r.photos[0].photo_reference) {
     const ref = r.photos[0].photo_reference;
     if (ref.startsWith('http')) return ref;
-    return `/api/photos/${ref}?maxwidth=400`;
+    return `${API_URL}/api/photos/${ref}?maxwidth=400`;
   }
   return null;
 }
@@ -201,6 +202,7 @@ export default function AdminFeedPage() {
   // All restaurants loaded once (like user feed)
   const [allRestaurants, setAllRestaurants] = useState<FeedRestaurant[]>([]);
   const [isLoading, setIsLoading] = useState(true);
+  const [loadFailed, setLoadFailed] = useState(false);
 
   // Progressive rendering
   const [renderCount, setRenderCount] = useState(RENDER_BATCH);
@@ -209,6 +211,7 @@ export default function AdminFeedPage() {
   // Fetch all restaurants once, sorted by published_at desc (same as user feed)
   const loadAll = useCallback(async () => {
     setIsLoading(true);
+    setLoadFailed(false);
     try {
       const data = await apiFetch<{
         restaurants: FeedRestaurant[];
@@ -218,7 +221,7 @@ export default function AdminFeedPage() {
         setAllRestaurants(data.restaurants);
       }
     } catch {
-      // silent
+      setLoadFailed(true);
     } finally {
       setIsLoading(false);
     }
@@ -349,6 +352,8 @@ export default function AdminFeedPage() {
         <div className="flex justify-center py-12">
           <RefreshCw className="size-6 animate-spin text-muted-foreground" />
         </div>
+      ) : loadFailed ? (
+        <p role="alert" className="py-8 text-center text-destructive">לא הצלחנו לטעון את הפיד. <button className="underline" onClick={() => void loadAll()}>ניסיון חוזר</button></p>
       ) : processedRestaurants.length === 0 ? (
         <div className="text-center py-12 text-muted-foreground">No restaurants found</div>
       ) : (
@@ -520,7 +525,8 @@ export default function AdminFeedPage() {
                     </div>
 
                     {/* Links & Actions */}
-                    <div className="flex items-center gap-3 mt-3 pt-2 border-t">
+                    <div className="flex flex-wrap items-center gap-3 mt-3 pt-2 border-t">
+                      <Link href={`/admin/dashboard/restaurants/${encodeURIComponent(r.id)}/edit`} className="text-xs font-bold underline">פתיחת טופס עריכה</Link>
                       {r.episode_info?.video_url && (
                         <a
                           href={r.episode_info.video_url}

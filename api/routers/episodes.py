@@ -3,13 +3,18 @@
 Serves episode data with mention-level grouping (נטעם/הוזכר/reference_only).
 """
 
+import logging
 import os
 import json
+import re
 import uuid
 from pathlib import Path
 from typing import Optional, Dict, Any, List
 
-from fastapi import APIRouter, HTTPException, Query, Body
+from fastapi import APIRouter, HTTPException, Query, Body, Depends
+from routers.admin import require_role
+
+logger = logging.getLogger(__name__)
 
 from models.episode import (
     EpisodeMention,
@@ -47,8 +52,56 @@ def _get_sqlite_db():
     return None
 
 
-def _youtube_thumbnail(video_id: str) -> str:
-    """Get YouTube video thumbnail URL."""
+# The podcast's numbered titles: "מדברים מהבטן 176", "מדברים מהבטן 148 - ...",
+# "... | מדברים מהבטן, פרק 136" and "פרק 149 - מדברים מהבטן: ...".
+PODCAST_NAME = "מדברים מהבטן"
+_PARAK_NUMBER = re.compile(r"(?<!\w)פרק[\s:#.-]*(\d+)(?!\d)")
+_PODCAST_NUMBER = re.compile(r"מדברים מהבטן[\s,:#.-]*(\d+)(?!\d)")
+
+
+def _episode_number_from_title(title: Optional[str]) -> Optional[int]:
+    """Podcast episode number: "פרק N" or "מדברים מהבטן N" anywhere in the title.
+
+    Other numbers do not count ("חלק 2", "#2", "בוגרשוב 41", "דצמבר 2026",
+    "מוכרים כבר 72 שנה").
+    """
+    if not title:
+        return None
+    match = _PARAK_NUMBER.search(title) or _PODCAST_NUMBER.search(title)
+    return int(match.group(1)) if match else None
+
+
+def _is_numbered_podcast(ep: Dict[str, Any]) -> bool:
+    """Old numbered URLs belong to "מדברים מהבטן"; other channels' series parts do not count."""
+    return PODCAST_NAME in (ep.get('channel_name') or '') or PODCAST_NAME in (ep.get('title') or '')
+
+
+_SIGNED_PHOTO_HOSTS = ('maps.googleapis.com', 'googleusercontent.com')
+
+
+def _article_cover(mentions: List[Dict[str, Any]]) -> Optional[str]:
+    """Cover for an article episode: a stored photo of a place it reviews.
+
+    Article photos are never used (docs/ARTICLE-SOURCES.md). Places on the page
+    only (not mention-only rows), our own stored copies first, then other direct
+    https links. Signed Google photo links expire and are skipped.
+    """
+    candidates = []
+    for m in mentions:
+        url = m.get('image_url') or ''
+        if m.get('verdict') == 'reference_only' or not url.startswith('https://'):
+            continue
+        if any(host in url for host in _SIGNED_PHOTO_HOSTS):
+            continue
+        candidates.append(url)
+    own = [u for u in candidates if '/api/venue-images/' in u]
+    return (own or candidates or [None])[0]
+
+
+def _youtube_thumbnail(video_id: str):
+    """Get YouTube video thumbnail URL (articles have no video cover)."""
+    if video_id.startswith('article-'):
+        return None
     return f"https://img.youtube.com/vi/{video_id}/hqdefault.jpg"
 
 
@@ -77,7 +130,11 @@ async def list_episodes(
             channel_name=ep.get('channel_name'),
             published_at=ep.get('published_at'),
             episode_summary=ep.get('episode_summary'),
-            thumbnail_url=_youtube_thumbnail(ep['video_id']),
+            thumbnail_url=(
+                _article_cover(db.get_episode_mentions(ep['video_id']))
+                if ep['video_id'].startswith('article-') else _youtube_thumbnail(ep['video_id'])
+            ),
+            video_url=ep.get('video_url'),
             add_to_page_count=ep.get('add_to_page_count', 0),
             reference_only_count=ep.get('reference_only_count', 0),
             tasted_count=ep.get('tasted_count', 0),
@@ -103,8 +160,26 @@ async def get_episode_detail(video_id: str):
     episodes = db.get_episodes_with_mention_counts()
     episode_data = next((ep for ep in episodes if ep['video_id'] == video_id), None)
 
+    # Backwards compatibility: /api/episodes/176 (and the matching
+    # /episode/176 site URLs) resolve by the episode number in the title.
+    # Exact video_id match above always wins; a number is only a fallback
+    # and must match exactly one episode.
+    if not episode_data and video_id.isascii() and video_id.isdigit():
+        wanted = int(video_id)
+        matches = [
+            ep for ep in episodes
+            if _is_numbered_podcast(ep) and _episode_number_from_title(ep.get('title')) == wanted
+        ]
+        if len(matches) == 1:
+            episode_data = matches[0]
+
     if not episode_data:
         raise HTTPException(status_code=404, detail=f"Episode {video_id} not found")
+
+    resolved_video_id = episode_data['video_id']
+
+    # Get all mentions for this episode
+    mentions = db.get_episode_mentions(resolved_video_id)
 
     episode_summary = EpisodeSummary(
         id=episode_data['id'],
@@ -113,15 +188,16 @@ async def get_episode_detail(video_id: str):
         channel_name=episode_data.get('channel_name'),
         published_at=episode_data.get('published_at'),
         episode_summary=episode_data.get('episode_summary'),
-        thumbnail_url=_youtube_thumbnail(video_id),
+        thumbnail_url=(
+            _article_cover(mentions)
+            if resolved_video_id.startswith('article-') else _youtube_thumbnail(resolved_video_id)
+        ),
+        video_url=episode_data.get('video_url'),
         add_to_page_count=episode_data.get('add_to_page_count', 0),
         reference_only_count=episode_data.get('reference_only_count', 0),
         tasted_count=episode_data.get('tasted_count', 0),
         mentioned_count=episode_data.get('mentioned_count', 0),
     )
-
-    # Get all mentions for this episode
-    mentions = db.get_episode_mentions(video_id)
 
     # Group by mention level
     tasted = []
@@ -153,7 +229,7 @@ async def get_episode_detail(video_id: str):
     summary="Delete all mentions for a specific episode",
     description="Clears episode_mentions rows for the given video_id. Use before re-seeding to eliminate duplicates.",
 )
-async def delete_episode_mentions(video_id: str):
+async def delete_episode_mentions(video_id: str, user: dict = Depends(require_role(["admin", "super_admin"]))):
     """Delete all episode_mentions for a specific video_id."""
     db = _get_sqlite_db()
     if not db:
@@ -171,7 +247,7 @@ async def delete_episode_mentions(video_id: str):
     summary="Reset all episode data",
     description="Deletes all episodes, mentions, and restaurants. Use with caution.",
 )
-async def reset_all_data():
+async def reset_all_data(user: dict = Depends(require_role(["super_admin"]))):
     """Delete all episodes, mentions, and restaurants."""
     db = _get_sqlite_db()
     if not db:
@@ -193,7 +269,7 @@ async def reset_all_data():
     summary="Seed an episode extraction",
     description="Accepts a full extraction JSON and creates episode + mentions in DB.",
 )
-async def seed_extraction(extraction: Dict[str, Any] = Body(...)):
+async def seed_extraction(extraction: Dict[str, Any] = Body(...), user: dict = Depends(require_role(["admin", "super_admin"]))):
     """Seed episode data from an extraction JSON."""
     db = _get_sqlite_db()
     if not db:
@@ -203,6 +279,32 @@ async def seed_extraction(extraction: Dict[str, Any] = Body(...)):
     video_id = ep.get('video_id')
     if not video_id:
         raise HTTPException(status_code=400, detail="Missing episode.video_id")
+
+    from publication_quality import is_article_source
+    if is_article_source(video_id):
+        url = ep.get('video_url') or ''
+        if (not url.startswith('https://') or 'youtu' in url
+                or not isinstance(extraction.get('article_text'), str)):
+            raise HTTPException(status_code=400, detail="Article source needs an https episode.video_url and article_text")
+        extraction.setdefault('transcript_segments', [])
+
+    # Fail before create_episode or the destructive replacement of old mentions.
+    from publication_quality import publication_issues
+    blockers = publication_issues(
+        extraction.get('restaurants', []), extraction.get('transcript_segments', []),
+        video_id, _get_data_directory() / 'venue_images',
+        article_text=extraction.get('article_text'),
+    )
+    if blockers:
+        raise HTTPException(status_code=422, detail={'message': 'Publication review required', 'blockers': blockers})
+
+    from publication_quality import save_review_draft
+    try:
+        save_review_draft(video_id, extraction.get('restaurants', []),
+                          extraction.get('transcript_segments', []),
+                          {'passed': True, 'blockers': [], 'review_actor': user['id']}, _get_data_directory())
+    except (OSError, ValueError) as exc:
+        raise HTTPException(status_code=503, detail='Cannot preserve publication review') from exc
 
     episode_id = ep.get('episode_id') or str(uuid.uuid4())
 
@@ -238,6 +340,7 @@ async def seed_extraction(extraction: Dict[str, Any] = Body(...)):
 
     # Save mentions
     mentions_added = 0
+    failed_mentions: List[Dict[str, str]] = []
     restaurants = extraction.get('restaurants', [])
     for r in restaurants:
         verdict = r.get('verdict', '')
@@ -252,17 +355,47 @@ async def seed_extraction(extraction: Dict[str, Any] = Body(...)):
         # Ignore production_db.id — always look up fresh to avoid stale references
         restaurant_id = None
 
-        # Find or create the restaurant (for both add_to_page and reference_only)
-        with db.get_connection() as conn:
-            cursor = conn.cursor()
-            if gp.get('place_id'):
-                cursor.execute("SELECT id FROM restaurants WHERE google_place_id = ?", (gp['place_id'],))
-            else:
-                cursor.execute("SELECT id FROM restaurants WHERE name_hebrew = ? AND video_id = ?",
-                               (r.get('name_hebrew', ''), video_id))
-            row = cursor.fetchone()
+        # Canonical mention link: an explicit, reviewer-verified restaurant id
+        # attaches this review to the existing canonical card instead of
+        # creating a duplicate venue. The canonical row itself is not modified.
+        canonical_id = r.get('canonical_restaurant_id')
+        if canonical_id:
+            with db.get_connection() as conn:
+                cursor = conn.cursor()
+                cursor.execute("SELECT id FROM restaurants WHERE id = ?", (canonical_id,))
+                row = cursor.fetchone()
             if row:
                 restaurant_id = row['id']
+            else:
+                failed_mentions.append({
+                    'name_hebrew': r.get('name_hebrew', '?'),
+                    'stage': 'canonical_lookup',
+                    'canonical_restaurant_id': str(canonical_id),
+                    'error': 'Canonical restaurant not found',
+                })
+                continue
+
+        # Find or create the restaurant (for both add_to_page and reference_only).
+        # Lookup excludes is_hidden rows: when duplicates exist (same place_id, one
+        # visible + one hidden orphan), the hidden one would otherwise win at random.
+        if not restaurant_id:
+            with db.get_connection() as conn:
+                cursor = conn.cursor()
+                if gp.get('place_id'):
+                    cursor.execute(
+                        "SELECT id FROM restaurants WHERE google_place_id = ? "
+                        "AND (is_hidden = 0 OR is_hidden IS NULL)",
+                        (gp['place_id'],),
+                    )
+                else:
+                    cursor.execute(
+                        "SELECT id FROM restaurants WHERE name_hebrew = ? AND video_id = ? "
+                        "AND (is_hidden = 0 OR is_hidden IS NULL)",
+                        (r.get('name_hebrew', ''), video_id),
+                    )
+                row = cursor.fetchone()
+                if row:
+                    restaurant_id = row['id']
 
         # Create restaurant if not found
         if not restaurant_id:
@@ -274,8 +407,11 @@ async def seed_extraction(extraction: Dict[str, Any] = Body(...)):
                 def _map_status(s):
                     return {'open':'פתוח','new':'חדש','closed':'נסגר'}.get(s, s)
 
-                import json as _json
                 is_hidden = verdict == 'reference_only'
+                # Truthful photo provenance travels with the curated image, so
+                # the site can label who the photo actually belongs to.
+                photo_review = (r.get('publication_review') or {}).get('photo') or {}
+                photo_verified = isinstance(photo_review, dict) and photo_review.get('status') == 'verified'
                 restaurant_id = db.create_restaurant(
                     name_hebrew=r.get('name_hebrew', ''),
                     episode_id=episode_id,
@@ -289,8 +425,8 @@ async def seed_extraction(extraction: Dict[str, Any] = Body(...)):
                     price_range=_map_price(r.get('price_range', '')),
                     host_opinion=_map_opinion(r.get('host_opinion', '')),
                     host_comments=r.get('host_comments'),
-                    menu_items=_json.dumps(r.get('dishes_mentioned', []), ensure_ascii=False) if r.get('dishes_mentioned') else None,
-                    special_features=_json.dumps(r.get('special_features', []), ensure_ascii=False) if r.get('special_features') else None,
+                    menu_items=r.get('dishes_mentioned') or [],
+                    special_features=r.get('special_features') or [],
                     mention_context=r.get('mention_context'),
                     mention_timestamp=timestamp.get('seconds'),
                     google_place_id=gp.get('place_id'),
@@ -300,11 +436,11 @@ async def seed_extraction(extraction: Dict[str, Any] = Body(...)):
                     google_url=gp.get('google_url'),
                     latitude=location.get('latitude'),
                     longitude=location.get('longitude'),
-                    image_url=gp.get('photo_url'),
+                    image_url=r.get('image_url') or gp.get('photo_url'),
                     video_url=ep.get('video_url', f'https://www.youtube.com/watch?v={video_id}'),
                     video_id=video_id,
                     channel_name=ep.get('channel_name'),
-                    country='Israel',
+                    country=(r.get('country') or location.get('country') or 'Israel'),
                     engaging_quote=(r.get('host_quotes', []) or [None])[0],
                     contact_phone=gp.get('phone'),
                     contact_website=gp.get('website'),
@@ -312,9 +448,20 @@ async def seed_extraction(extraction: Dict[str, Any] = Body(...)):
                     mention_level=r.get('sub_tag'),
                     published_at=ep.get('published_at'),
                     is_hidden=is_hidden,
+                    image_credit=photo_review.get('credit') if photo_verified else None,
+                    image_source=photo_review.get('source_kind') if photo_verified else None,
                 )
             except Exception as e:
-                print(f"[SEED] Failed to create restaurant {r.get('name_hebrew', '?')}: {e}")
+                logger.exception(
+                    "[SEED] Failed to create restaurant %s for video %s",
+                    r.get('name_hebrew', '?'),
+                    video_id,
+                )
+                failed_mentions.append({
+                    'name_hebrew': r.get('name_hebrew', '?'),
+                    'stage': 'create_restaurant',
+                    'error': f'{type(e).__name__}: {e}',
+                })
 
         try:
             db.save_episode_mention({
@@ -343,7 +490,20 @@ async def seed_extraction(extraction: Dict[str, Any] = Body(...)):
             })
             mentions_added += 1
         except Exception as e:
-            print(f"[SEED] Failed to save mention {r.get('name_hebrew', '?')}: {e}")
+            logger.exception(
+                "[SEED] Failed to save mention %s for video %s (restaurant_id=%s, place_id=%s)",
+                r.get('name_hebrew', '?'),
+                video_id,
+                restaurant_id,
+                gp.get('place_id'),
+            )
+            failed_mentions.append({
+                'name_hebrew': r.get('name_hebrew', '?'),
+                'stage': 'save_episode_mention',
+                'restaurant_id': restaurant_id,
+                'google_place_id': gp.get('place_id'),
+                'error': f'{type(e).__name__}: {e}',
+            })
             continue
 
     # Backfill mention_level on restaurants
@@ -363,4 +523,12 @@ async def seed_extraction(extraction: Dict[str, Any] = Body(...)):
         ''')
         conn.commit()
 
-    return {"status": "ok", "episode_id": episode_id, "mentions_added": mentions_added}
+    response: Dict[str, Any] = {
+        "status": "ok",
+        "episode_id": episode_id,
+        "mentions_added": mentions_added,
+    }
+    if failed_mentions:
+        response["status"] = "partial"
+        response["failed_mentions"] = failed_mentions
+    return response

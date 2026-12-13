@@ -38,7 +38,16 @@ export const endpoints = {
       const query = new URLSearchParams(params).toString();
       return getApiUrl(`/api/restaurants/search?${query}`);
     },
+    // Slim card-only payload for the discovery feed, paginated
+    feed: (params: Record<string, string>) => {
+      const query = new URLSearchParams(params).toString();
+      return getApiUrl(`/api/restaurants/feed?${query}`);
+    },
     byId: (id: string) => getApiUrl(`/api/restaurants/${id}`),
+  },
+  chat: {
+    status: () => getApiUrl('/api/chat/status'),
+    send: () => getApiUrl('/api/chat'),
   },
   episodes: {
     list: (params?: Record<string, string>) => {

@@ -12,6 +12,7 @@ from typing import Dict, List, Optional, Union
 from dataclasses import dataclass, asdict
 
 from llm_config import get_config, LLMProvider
+from cost_ledger import BudgetExceeded
 
 @dataclass
 class RestaurantInfo:
@@ -160,6 +161,8 @@ class UnifiedRestaurantAnalyzer:
             transcript_data = transcript_data.copy()
             transcript_data['transcript'] = transcript_text
             video_id = transcript_data.get('video_id', 'unknown')
+            from cost_ledger import run_id
+            run_id.set('analysis-' + str(video_id) + '-' + __import__('uuid').uuid4().hex)
 
             self.logger.info(f"═══════════════════════════════════════════════════════════")
             self.logger.info(f"Starting analysis for video: {video_id}")
@@ -175,6 +178,8 @@ class UnifiedRestaurantAnalyzer:
                 self.logger.info(f"Single-pass analysis (transcript fits in one chunk)")
                 return self._analyze_single_transcript(transcript_data)
 
+        except BudgetExceeded:
+            raise
         except Exception as e:
             self.logger.error(f"Error analyzing transcript: {str(e)}")
             return self._create_error_analysis(transcript_data, str(e))
@@ -209,6 +214,14 @@ class UnifiedRestaurantAnalyzer:
             validated_restaurants = []
             for restaurant in restaurants:
                 validated_restaurant = self._ensure_english_name(restaurant)
+                # Guarantee name_hebrew is never null: DB column is NOT NULL.
+                # Fall back to the English name, or skip entries with no name at all.
+                if not (validated_restaurant.get('name_hebrew') or '').strip():
+                    fallback = (validated_restaurant.get('name_english') or '').strip()
+                    if not fallback:
+                        self.logger.warning("Skipping restaurant with no name at all")
+                        continue
+                    validated_restaurant['name_hebrew'] = fallback
                 # Convert LLM's MM:SS timestamp estimate to seconds
                 mmss = validated_restaurant.pop('mention_timestamp', None)
                 if mmss is not None:
@@ -484,6 +497,16 @@ Always respond with valid JSON only. No markdown formatting or additional text."
 
             full_prompt = self._get_system_prompt() + "\n\n" + prompt
 
+            from cost_ledger import CostLedger, MODELS, run_id
+            import uuid
+            ledger = CostLedger()
+            model = self.config.get_active_model()
+            if model not in MODELS:
+                raise BudgetExceeded('Unpriced Gemini model')
+            # UTF-8 bytes are a conservative token ceiling for text input.
+            # max_output_tokens includes thinking output for Gemini 2.5.
+            ceiling = len(full_prompt.encode('utf-8')) * MODELS[model]['input'] + self.config.get_active_max_tokens() * MODELS[model]['output']
+            attempt = ledger.reserve(run_id.get() or 'gemini-' + str(uuid.uuid4()), model, ceiling)
             response = self.client.models.generate_content(
                 model=self.config.get_active_model(),
                 contents=full_prompt,
@@ -491,17 +514,35 @@ Always respond with valid JSON only. No markdown formatting or additional text."
                     temperature=self.config.get_active_temperature(),
                     max_output_tokens=self.config.get_active_max_tokens(),
                     response_mime_type="application/json",
+                    # Cap thinking so it cannot eat the whole output budget
+                    # (gemini-2.5 thinking tokens count toward max_output_tokens;
+                    # long restaurant-dense transcripts were returning empty/truncated)
+                    thinking_config=types.ThinkingConfig(thinking_budget=1024),
                 ),
             )
 
+            ledger.settle_gemini(attempt, getattr(response, 'usage_metadata', None))
             content = response.text
+            if not content or not content.strip():
+                # Loud diagnostics for the empty-response failure mode
+                try:
+                    cand = response.candidates[0] if response.candidates else None
+                    finish = getattr(cand, "finish_reason", None) if cand else None
+                    usage = getattr(response, "usage_metadata", None)
+                    self.logger.error(
+                        f"Gemini returned empty content: finish_reason={finish}, usage={usage}"
+                    )
+                except Exception:
+                    self.logger.error("Gemini returned empty content (no candidate info)")
 
             # Use safe JSON parsing to handle truncated responses
             return self._safe_parse_json(content)
 
+        except BudgetExceeded:
+            raise
         except Exception as e:
-            self.logger.error(f"Gemini API call failed: {str(e)}")
-            raise e
+            self.logger.error(f"Gemini API call failed: {type(e).__name__}")
+            raise RuntimeError("Gemini provider request failed") from None
 
     def _safe_parse_json(self, content: str) -> List[Dict]:
         """
@@ -704,7 +745,7 @@ OUTPUT FORMAT - Return a JSON object:
             "host_recommendation": true/false,
             "host_comments": "ציטוט ישיר או פרפרזה של דברי המנחה",
             "engaging_quote": "ציטוט חי, צבעוני ומלא רגש מהמנחים על המסעדה - המילים שלהם ממש, לא תקציר יבש",
-            "mention_timestamp": "MM:SS — the [MM:SS] marker from the transcript closest to where this restaurant is first discussed",
+            "mention_timestamp": "MM:SS — the [MM:SS] marker from the transcript closest to where the full substantive discussion begins, excluding teasers",
             "signature_dishes": ["מנה מומלצת 1", "מנה מומלצת 2"],
             "menu_items": ["מנה שהוזכרה 1", "מנה שהוזכרה 2"],
             "special_features": ["תכונה מיוחדת", "אווירה", "נוף"],
@@ -729,7 +770,12 @@ The transcript contains [MM:SS] markers. For "mention_timestamp":
   location before stating the name.
 - Look ~30-60 seconds before the name mention for the start of the relevant discussion.
 - Return as "MM:SS" string (e.g., "12:30").
-- If no timestamp markers are present, use "00:00".
+- Inspect ALL occurrences across the episode. An intro/agenda/teaser may repeat the name or even a short quote from the later discussion. Do not select it merely because it appears first.
+- Do not blindly choose the latest occurrence either: it may be a closing recap or comparison. Choose the start of the substantive discussion using surrounding food/opinion/context.
+- If no timed source supports the choice, use null. Never fabricate "00:00" as a valid timestamp.
+
+IDENTITY INSTRUCTIONS:
+Preserve the transcript spelling and use surrounding city, chef/family, branch, cuisine and address clues. A similar name or transliteration is not identity proof. Do not confuse a community center, a similarly named restaurant, or another branch with the venue being discussed. Keep uncertain identity unresolved for review. Do not invent websites, addresses or photos. The publishing reviewer separately records source-backed identity/discussion/photo evidence; model output alone is not publication approval.
 
 CONFIDENCE LEVELS:
 - "high": שם מפורש עם הקשר ברור (e.g., "הלכנו למסעדת צ'קולי בנמל")
@@ -740,8 +786,8 @@ Be precise over thorough. Only extract restaurants that are genuinely reviewed o
 
     def _ensure_english_name(self, restaurant: Dict) -> Dict:
         """Ensure restaurant has a proper English name"""
-        hebrew_name = restaurant.get('name_hebrew', '').strip()
-        english_name = restaurant.get('name_english', '').strip()
+        hebrew_name = (restaurant.get('name_hebrew') or '').strip()
+        english_name = (restaurant.get('name_english') or '').strip()
         
         # If no English name provided, create transliteration
         if not english_name and hebrew_name:
@@ -796,8 +842,8 @@ Be precise over thorough. Only extract restaurants that are genuinely reviewed o
             restaurant = self._ensure_english_name(restaurant)
 
             # Create identifier from Hebrew name (primary) with fallback to English
-            name_hebrew = restaurant.get('name_hebrew', '').strip().lower()
-            name_english = restaurant.get('name_english', '').strip().lower()
+            name_hebrew = (restaurant.get('name_hebrew') or '').strip().lower()
+            name_english = (restaurant.get('name_english') or '').strip().lower()
 
             # Skip empty entries
             if not name_hebrew and not name_english:

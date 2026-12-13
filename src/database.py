@@ -12,6 +12,25 @@ from contextlib import contextmanager
 import uuid
 
 
+def _decode_json_list(value):
+    """Decode a stored JSON list, unwrapping double encoding. None -> []."""
+    for _ in range(3):
+        if not isinstance(value, str):
+            break
+        try:
+            value = json.loads(value) if value.strip() else []
+        except (ValueError, TypeError):
+            return [value]
+    return value if value is not None else []
+
+
+def _encode_json_list(value):
+    """Encode a list for storage. A value that is already JSON text is not encoded twice."""
+    if isinstance(value, str):
+        value = _decode_json_list(value)
+    return json.dumps(value if value is not None else [])
+
+
 class Database:
     """SQLite database manager for Where2Eat."""
 
@@ -72,6 +91,7 @@ class Database:
                     analysis_date TEXT,
                     published_at TEXT,
                     transcript TEXT,
+                    segments TEXT,
                     food_trends TEXT,
                     episode_summary TEXT,
                     created_at TEXT DEFAULT CURRENT_TIMESTAMP,
@@ -427,6 +447,8 @@ class Database:
                 ('country', 'TEXT'),
                 ('instagram_url', 'TEXT'),
                 ('mention_level', 'TEXT'),
+                ('image_credit', 'TEXT'),
+                ('image_source', 'TEXT'),
             ]:
                 try:
                     cursor.execute(f'ALTER TABLE restaurants ADD COLUMN {col} {col_type}')
@@ -446,6 +468,11 @@ class Database:
 
             try:
                 cursor.execute('ALTER TABLE episodes ADD COLUMN published_at TEXT')
+            except sqlite3.OperationalError:
+                pass  # Column already exists
+
+            try:
+                cursor.execute('ALTER TABLE episodes ADD COLUMN segments TEXT')
             except sqlite3.OperationalError:
                 pass  # Column already exists
 
@@ -478,11 +505,41 @@ class Database:
             except sqlite3.OperationalError:
                 pass
 
+            # Stored copies of Google Places photos (api/routers/place_photos.py).
+            # Kept apart from curated venue images so they can be purged in one step.
+            cursor.execute('''
+                CREATE TABLE IF NOT EXISTS place_photos (
+                    restaurant_id TEXT NOT NULL,
+                    position INTEGER NOT NULL,
+                    sha256 TEXT NOT NULL,
+                    width INTEGER,
+                    height INTEGER,
+                    google_photo_name TEXT,
+                    author_name TEXT,
+                    author_uri TEXT,
+                    stored_at TEXT DEFAULT CURRENT_TIMESTAMP,
+                    PRIMARY KEY (restaurant_id, sha256)
+                )
+            ''')
+
             # Create indexes for common queries
             cursor.execute('CREATE INDEX IF NOT EXISTS idx_restaurants_city ON restaurants(city)')
             cursor.execute('CREATE INDEX IF NOT EXISTS idx_restaurants_cuisine ON restaurants(cuisine_type)')
             cursor.execute('CREATE INDEX IF NOT EXISTS idx_restaurants_episode ON restaurants(episode_id)')
             cursor.execute('CREATE INDEX IF NOT EXISTS idx_restaurants_published_at ON restaurants(published_at)')
+            cursor.execute('CREATE INDEX IF NOT EXISTS idx_restaurants_google_place_id ON restaurants(google_place_id)')
+
+            # Prevent visible duplicates with the same place_id. Wrapped because the
+            # index creation fails if duplicates already exist; that's the data-cleanup
+            # signal — fix the duplicates first, then this guard kicks in.
+            try:
+                cursor.execute(
+                    'CREATE UNIQUE INDEX IF NOT EXISTS idx_restaurants_visible_place_id '
+                    'ON restaurants(google_place_id) '
+                    'WHERE google_place_id IS NOT NULL AND (is_hidden = 0 OR is_hidden IS NULL)'
+                )
+            except sqlite3.IntegrityError:
+                pass  # Duplicates exist — keep the index off until they're cleaned up
             cursor.execute('CREATE INDEX IF NOT EXISTS idx_episodes_video_id ON episodes(video_id)')
             cursor.execute('CREATE INDEX IF NOT EXISTS idx_jobs_status ON jobs(status)')
             cursor.execute('CREATE INDEX IF NOT EXISTS idx_admin_users_email ON admin_users(email)')
@@ -515,6 +572,15 @@ class Database:
             cursor.execute('CREATE INDEX IF NOT EXISTS idx_episode_mentions_restaurant_id ON episode_mentions(restaurant_id)')
             cursor.execute('CREATE INDEX IF NOT EXISTS idx_episode_mentions_verdict ON episode_mentions(verdict)')
 
+            # Preserve raw transcript quotes. A reviewed display override is separate.
+            mention_cols = {r[1] for r in cursor.execute('PRAGMA table_info(episode_mentions)')}
+            if 'verified_quote' not in mention_cols:
+                try:
+                    cursor.execute('ALTER TABLE episode_mentions ADD COLUMN verified_quote TEXT')
+                except sqlite3.OperationalError:
+                    if 'verified_quote' not in {r[1] for r in cursor.execute('PRAGMA table_info(episode_mentions)')}:
+                        raise
+
             # Migrate existing episode_mentions tables that lack the status column
             try:
                 cursor.execute('ALTER TABLE episode_mentions ADD COLUMN status TEXT')
@@ -540,8 +606,8 @@ class Database:
             cursor = conn.cursor()
             cursor.execute('''
                 INSERT INTO episodes (id, video_id, video_url, channel_id, channel_name,
-                    title, language, analysis_date, published_at, transcript, food_trends, episode_summary)
-                VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+                    title, language, analysis_date, published_at, transcript, segments, food_trends, episode_summary)
+                VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
                 ON CONFLICT(video_id) DO UPDATE SET
                     video_url = excluded.video_url,
                     channel_id = COALESCE(excluded.channel_id, episodes.channel_id),
@@ -551,6 +617,7 @@ class Database:
                     analysis_date = COALESCE(excluded.analysis_date, episodes.analysis_date),
                     published_at = COALESCE(excluded.published_at, episodes.published_at),
                     transcript = COALESCE(excluded.transcript, episodes.transcript),
+                    segments = COALESCE(excluded.segments, episodes.segments),
                     food_trends = COALESCE(excluded.food_trends, episodes.food_trends),
                     episode_summary = COALESCE(excluded.episode_summary, episodes.episode_summary),
                     updated_at = CURRENT_TIMESTAMP
@@ -565,6 +632,7 @@ class Database:
                 kwargs.get('analysis_date', datetime.now().isoformat()),
                 kwargs.get('published_at'),
                 kwargs.get('transcript'),
+                json.dumps(kwargs['segments'], ensure_ascii=False) if kwargs.get('segments') else None,
                 json.dumps(kwargs.get('food_trends', [])),
                 kwargs.get('episode_summary')
             ))
@@ -589,6 +657,7 @@ class Database:
             if row:
                 episode = dict(row)
                 episode['food_trends'] = json.loads(episode.get('food_trends') or '[]')
+                episode['segments'] = json.loads(episode.get('segments') or '[]')
                 return episode
             return None
 
@@ -620,20 +689,20 @@ class Database:
         restaurant_id = kwargs.get('id', str(uuid.uuid4()))
 
         # Handle nested location dict
-        location = kwargs.get('location', {})
+        location = kwargs.get('location') or {}
         city = kwargs.get('city') or location.get('city')
         neighborhood = kwargs.get('neighborhood') or location.get('neighborhood')
         address = kwargs.get('address') or location.get('address')
         region = kwargs.get('region') or location.get('region', 'Center')
 
         # Handle nested contact_info dict
-        contact_info = kwargs.get('contact_info', {})
+        contact_info = kwargs.get('contact_info') or {}
         contact_hours = kwargs.get('contact_hours') or contact_info.get('hours')
         contact_phone = kwargs.get('contact_phone') or contact_info.get('phone')
         contact_website = kwargs.get('contact_website') or contact_info.get('website')
 
         # Handle nested rating dict
-        rating = kwargs.get('rating', {})
+        rating = kwargs.get('rating') or {}
         google_rating = kwargs.get('google_rating') or rating.get('google_rating')
         google_user_ratings_total = kwargs.get('google_user_ratings_total') or rating.get('user_ratings_total')
 
@@ -655,8 +724,9 @@ class Database:
                     google_user_ratings_total, latitude, longitude, image_url, photos,
                     google_name, published_at, og_image_url,
                     video_url, video_id, channel_name, google_url, engaging_quote,
-                    is_closing, country, instagram_url, mention_level, is_hidden
-                ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+                    is_closing, country, instagram_url, mention_level, is_hidden,
+                    image_credit, image_source
+                ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
             ''', (
                 restaurant_id,
                 episode_id,
@@ -671,8 +741,8 @@ class Database:
                 kwargs.get('price_range'),
                 kwargs.get('host_opinion'),
                 kwargs.get('host_comments'),
-                json.dumps(kwargs.get('menu_items', [])),
-                json.dumps(kwargs.get('special_features', [])),
+                _encode_json_list(kwargs.get('menu_items', [])),
+                _encode_json_list(kwargs.get('special_features', [])),
                 contact_hours,
                 contact_phone,
                 contact_website,
@@ -699,6 +769,8 @@ class Database:
                 kwargs.get('instagram_url'),
                 kwargs.get('mention_level'),
                 1 if kwargs.get('is_hidden') else 0,
+                kwargs.get('image_credit'),
+                kwargs.get('image_source'),
             ))
 
             return restaurant_id
@@ -709,14 +781,85 @@ class Database:
             cursor = conn.cursor()
             cursor.execute('SELECT * FROM restaurants WHERE id = ?', (restaurant_id,))
             row = cursor.fetchone()
-            if row:
-                return self._row_to_restaurant(row)
-            # Fallback: search by google_place_id (used when navigating from map)
-            cursor.execute('SELECT * FROM restaurants WHERE google_place_id = ?', (restaurant_id,))
-            row = cursor.fetchone()
-            if row:
-                return self._row_to_restaurant(row)
-            return None
+            if not row:
+                # Fallback: search by google_place_id (used when navigating from map)
+                cursor.execute('SELECT * FROM restaurants WHERE google_place_id = ?', (restaurant_id,))
+                row = cursor.fetchone()
+            if not row:
+                return None
+            restaurant = self._row_to_restaurant(row)
+            self._attach_stored_photos(cursor, [restaurant])
+            return restaurant
+
+    def get_restaurant_reviews(self, restaurant_id: str) -> List[Dict]:
+        """All episode mentions linked to a restaurant, with review content.
+
+        Powers the additional-reviews section: every mention keeps its own
+        creator/channel attribution, quote and timestamped video link, so a
+        review seeded against a canonical restaurant is shown as its own
+        creator's words, never merged into another review.
+        """
+        with self.get_connection() as conn:
+            cursor = conn.cursor()
+            cursor.execute('''\
+                SELECT em.video_id, em.timestamp_seconds, em.timestamp_display,
+                       em.mention_level, em.speaker, em.host_quotes, em.host_comments,
+                       em.dishes_mentioned, em.verdict, em.verified_quote,
+                       e.title AS episode_title, e.video_url AS ep_video_url,
+                       e.channel_name AS channel_name, e.published_at AS published_at
+                FROM episode_mentions em
+                LEFT JOIN episodes e ON em.episode_id = e.id
+                WHERE em.restaurant_id = ?
+                  AND COALESCE(em.verdict, '') != 'rejected'
+                ORDER BY e.published_at ASC, em.created_at ASC
+            ''', (restaurant_id,))
+            mentions = []
+            for m in cursor.fetchall():
+                md = dict(m)
+                video_url = md.pop('ep_video_url', None)
+                if not video_url and md.get('video_id'):
+                    video_url = f"https://www.youtube.com/watch?v={md['video_id']}"
+                ts = md.get('timestamp_seconds')
+                if video_url and ts is not None and 'youtu' in video_url:
+                    separator = '&' if '?' in video_url else '?'
+                    md['youtube_url'] = f"{video_url}{separator}t={int(ts)}s"
+                else:
+                    md['youtube_url'] = video_url
+                for field in ('host_quotes', 'dishes_mentioned'):
+                    raw = md.get(field)
+                    if isinstance(raw, str):
+                        try:
+                            md[field] = json.loads(raw)
+                        except (TypeError, ValueError):
+                            md[field] = [raw] if raw.strip() else None
+                # Public rows: a reviewed quote replaces the transcript, and the
+                # reviewer's admin id is never served.
+                mentions.append(self._apply_verified_quote(md))
+            return mentions
+
+    def _attach_stored_photos(self, cursor, restaurants: List[Dict]) -> None:
+        """Add stored_photos (copies served from our volume) to each restaurant.
+
+        Additive and best-effort: on any error, restaurants get an empty list.
+        """
+        try:
+            cursor.execute('SELECT restaurant_id, sha256, width, height, author_name, author_uri '
+                           'FROM place_photos ORDER BY restaurant_id, position')
+            by_id: Dict[str, List[Dict]] = {}
+            for p in cursor.fetchall():
+                by_id.setdefault(p['restaurant_id'], []).append({
+                    'path': f"/api/place-photos/{p['sha256']}.jpg",
+                    'width': p['width'],
+                    'height': p['height'],
+                    'credit': p['author_name'],
+                    'credit_url': p['author_uri'],
+                })
+            for restaurant in restaurants:
+                restaurant['stored_photos'] = by_id.get(restaurant.get('id'), [])
+        except Exception as err:
+            print(f"Warning: failed to attach stored photos: {err}")
+            for restaurant in restaurants:
+                restaurant.setdefault('stored_photos', [])
 
     def _row_to_restaurant(self, row: sqlite3.Row) -> Dict:
         """Convert database row to restaurant dict with nested structures."""
@@ -780,8 +923,8 @@ class Database:
             restaurant['youtube_timestamped_url'] = video_url
 
         # Parse JSON fields
-        restaurant['menu_items'] = json.loads(restaurant.get('menu_items') or '[]')
-        restaurant['special_features'] = json.loads(restaurant.get('special_features') or '[]')
+        restaurant['menu_items'] = _decode_json_list(restaurant.get('menu_items'))
+        restaurant['special_features'] = _decode_json_list(restaurant.get('special_features'))
         restaurant['photos'] = json.loads(restaurant.get('photos') or '[]')
         # Handle double-encoded JSON (string inside JSON)
         if isinstance(restaurant['photos'], str):
@@ -835,9 +978,60 @@ class Database:
                         # Merge in title/analysis_date from episode join
                         restaurant['episode_info'].setdefault('title', ep_title)
                         restaurant['episode_info'].setdefault('analysis_date', ep_analysis_date)
+                        # The row's denormalized channel_name is often empty; the episode knows it.
+                        if not restaurant['episode_info'].get('channel_name') and ep_channel_name:
+                            restaurant['episode_info']['channel_name'] = ep_channel_name
 
                 restaurants.append(restaurant)
 
+            if include_episode_info:
+                # Rows with no episode link at all: resolve the creator by video id.
+                missing = [r for r in restaurants
+                           if r.get('episode_info') and not r['episode_info'].get('channel_name')
+                           and r['episode_info'].get('video_id')]
+                if missing:
+                    cursor.execute("SELECT video_id, channel_name FROM episodes "
+                                   "WHERE channel_name IS NOT NULL AND TRIM(channel_name) != ''")
+                    channel_by_video = {row['video_id']: row['channel_name'] for row in cursor.fetchall()}
+                    for r in missing:
+                        name = channel_by_video.get(r['episode_info']['video_id'])
+                        if name:
+                            r['episode_info']['channel_name'] = name
+
+            # Attach all episode mentions per restaurant (multi-mention support).
+            # Additive: restaurants without mentions get an empty list.
+            try:
+                cursor.execute('''\
+                    SELECT em.restaurant_id, em.video_id, em.timestamp_seconds,
+                           em.timestamp_display, em.mention_level, em.speaker,
+                           e.title AS episode_title, e.video_url AS ep_video_url,
+                           e.channel_name AS channel_name
+                    FROM episode_mentions em
+                    LEFT JOIN episodes e ON em.episode_id = e.id
+                    WHERE em.restaurant_id IS NOT NULL
+                    ORDER BY em.created_at ASC
+                ''')
+                mentions_by_id = {}
+                for m in cursor.fetchall():
+                    md = dict(m)
+                    rid = md.pop('restaurant_id')
+                    video_url = md.pop('ep_video_url', None)
+                    if not video_url and md.get('video_id'):
+                        video_url = f"https://www.youtube.com/watch?v={md['video_id']}"
+                    ts = md.get('timestamp_seconds')
+                    md['youtube_url'] = (
+                        f"{video_url}&t={int(ts)}s"
+                        if video_url and ts is not None and 'youtu' in video_url else video_url
+                    )
+                    mentions_by_id.setdefault(rid, []).append(md)
+                for restaurant in restaurants:
+                    restaurant['mentions'] = mentions_by_id.get(restaurant.get('id'), [])
+            except Exception as mention_err:
+                print(f"Warning: failed to attach mentions: {mention_err}")
+                for restaurant in restaurants:
+                    restaurant.setdefault('mentions', [])
+
+            self._attach_stored_photos(cursor, restaurants)
             return restaurants
 
     def search_restaurants(
@@ -1045,9 +1239,9 @@ class Database:
 
         # Handle JSON fields
         if 'menu_items' in kwargs:
-            kwargs['menu_items'] = json.dumps(kwargs['menu_items'])
+            kwargs['menu_items'] = _encode_json_list(kwargs['menu_items'])
         if 'special_features' in kwargs:
-            kwargs['special_features'] = json.dumps(kwargs['special_features'])
+            kwargs['special_features'] = _encode_json_list(kwargs['special_features'])
         if 'photos' in kwargs:
             kwargs['photos'] = json.dumps(kwargs['photos'])
 
@@ -2159,6 +2353,7 @@ class Database:
             cursor = conn.cursor()
             cursor.execute('''
                 SELECT em.*,
+                       COALESCE(r.name_hebrew, r_gp.name_hebrew, em.name_hebrew) as canonical_name_hebrew,
                        COALESCE(r.id, r_gp.id) as linked_restaurant_id,
                        COALESCE(r.image_url, r_gp.image_url) as image_url,
                        COALESCE(r.google_rating, r_gp.google_rating) as google_rating,
@@ -2174,8 +2369,8 @@ class Database:
                        COALESCE(r.contact_phone, r_gp.contact_phone) as phone,
                        COALESCE(r.special_features, r_gp.special_features) as special_features
                 FROM episode_mentions em
-                LEFT JOIN restaurants r ON em.restaurant_id = r.id
-                LEFT JOIN restaurants r_gp ON r_gp.google_place_id = em.google_place_id
+                LEFT JOIN restaurants r ON em.restaurant_id = r.id AND COALESCE(r.is_hidden,0)=0
+                LEFT JOIN restaurants r_gp ON r_gp.google_place_id = em.google_place_id AND COALESCE(r_gp.is_hidden,0)=0
                     AND em.restaurant_id IS NULL
                     AND em.google_place_id IS NOT NULL
                 WHERE em.video_id = ?
@@ -2186,15 +2381,41 @@ class Database:
             results = []
             for row in rows:
                 d = dict(row)
+                d['original_name_hebrew'] = d.get('original_name_hebrew') or d['name_hebrew']
+                d['name_hebrew'] = d.get('canonical_name_hebrew') or d['name_hebrew']
                 # Parse JSON fields
-                for field in ('host_quotes', 'dishes_mentioned', 'special_features'):
+                # special_features can be double-encoded on older rows (see _decode_json_list)
+                d['special_features'] = _decode_json_list(d.get('special_features'))
+                for field in ('host_quotes', 'dishes_mentioned'):
                     if d.get(field) and isinstance(d[field], str):
                         try:
                             d[field] = json.loads(d[field])
                         except (json.JSONDecodeError, TypeError):
                             pass
+                d = self._apply_verified_quote(d)
                 results.append(d)
             return results
+
+    @staticmethod
+    def _apply_verified_quote(mention):
+        # API consumers keep receiving host_quotes for display; the original
+        # extraction remains immutable in storage and explicit in the response.
+        raw = mention.get('host_quotes')
+        review = mention.get('verified_quote')
+        if isinstance(review, str):
+            try:
+                review = json.loads(review)
+            except (ValueError, TypeError):
+                review = None
+        # These rows are served publicly. The reviewer's admin user ID stays in
+        # storage and maintenance snapshots for audit, never in the response.
+        if isinstance(review, dict):
+            review = {k: v for k, v in review.items() if k != 'reviewed_by'}
+        mention['verified_quote'] = review
+        if isinstance(review, dict) and isinstance(review.get('text'), str) and review['text'].strip():
+            mention['source_host_quotes'] = raw
+            mention['host_quotes'] = [review['text']]
+        return mention
 
     def get_restaurant_mentions(self, restaurant_id: str) -> List[Dict[str, Any]]:
         """Get all mentions of a restaurant across episodes.
@@ -2225,7 +2446,7 @@ class Database:
                             d[field] = json.loads(d[field])
                         except (json.JSONDecodeError, TypeError):
                             pass
-                results.append(d)
+                results.append(self._apply_verified_quote(d))
             return results
 
     def get_episodes_with_mention_counts(self) -> List[Dict[str, Any]]:
@@ -2239,7 +2460,7 @@ class Database:
             cursor.execute('''
                 SELECT
                     e.id, e.video_id, e.title, e.channel_name, e.published_at,
-                    e.episode_summary,
+                    e.episode_summary, e.video_url,
                     SUM(CASE WHEN em.verdict = 'add_to_page' THEN 1 ELSE 0 END) as add_to_page_count,
                     SUM(CASE WHEN em.verdict = 'reference_only' THEN 1 ELSE 0 END) as reference_only_count,
                     SUM(CASE WHEN em.mention_level = 'נטעם' THEN 1 ELSE 0 END) as tasted_count,

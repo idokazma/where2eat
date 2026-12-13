@@ -41,6 +41,8 @@ export interface ContactInfo {
 }
 
 export interface RestaurantPhoto {
+  /** Direct URL explicitly resolved from this photo reference, when recorded. */
+  resolved_url?: string | null;
   photo_reference: string;
   photo_url: string;
   width: number;
@@ -53,6 +55,8 @@ export interface Restaurant {
   name_hebrew: string;
   name_english?: string | null;
   google_name?: string | null;
+  /** Google Places ID of the matched place, when matched. */
+  google_place_id?: string | null;
   location?: Location;
   cuisine_type?: string | null;
   status?: string | null;
@@ -77,9 +81,47 @@ export interface Restaurant {
   image_url?: string | null;
   og_image_url?: string | null;
   published_at?: string | null;
+  /** When the place was added to the site ("YYYY-MM-DD HH:MM:SS"), for last-added sorting. */
+  created_at?: string | null;
   instagram_url?: string | null;
   mention_level?: 'נטעם' | 'הוזכר' | null;
   host_quotes?: string[];
+  mentions?: RestaurantMention[];
+  /** Truthful provenance of the curated hero image, when recorded. */
+  image_credit?: string | null;
+  /** Who the hero image actually belongs to; never relabelled as venue-owned. */
+  image_source?: 'venue_owned' | 'venue_booking_listing' | 'venue_delivery_listing' | 'creator_owned' | 'editorial' | 'directory' | null;
+  /** Copies of the place's photos served from our own server (free per view). */
+  stored_photos?: StoredPhoto[];
+}
+
+export interface StoredPhoto {
+  /** Path on the API server, e.g. /api/place-photos/<sha256>.jpg */
+  path: string;
+  width?: number | null;
+  height?: number | null;
+  /** Photographer credit from Google. */
+  credit?: string | null;
+  credit_url?: string | null;
+}
+
+export interface RestaurantMention {
+  video_id: string;
+  verdict?: string | null;
+  timestamp_seconds?: number | null;
+  timestamp_display?: string | null;
+  mention_level?: string | null;
+  episode_title?: string | null;
+  youtube_url?: string | null;
+  channel_name?: string | null;
+  speaker?: string | null;
+  /** Review content of this mention, kept per creator. */
+  host_quotes?: string[] | null;
+  host_comments?: string | null;
+  /** A quote a reviewer checked against the recording (reviewer identity never served). */
+  verified_quote?: { text?: string | null } | null;
+  dishes_mentioned?: string[] | null;
+  published_at?: string | null;
 }
 
 export interface EpisodeInfo {
@@ -174,6 +216,8 @@ export interface EpisodeSummary {
   published_at?: string;
   episode_summary?: string;
   thumbnail_url?: string;
+  /** Source link: the YouTube video, or the article for article sources. */
+  video_url?: string;
   add_to_page_count: number;
   reference_only_count: number;
   tasted_count: number;

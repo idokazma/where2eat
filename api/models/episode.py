@@ -34,6 +34,8 @@ class EpisodeMention(BaseModel):
     timestamp_display: Optional[str] = None
     speaker: Optional[str] = None
     host_quotes: Optional[List[str]] = None
+    source_host_quotes: Optional[List[str]] = None
+    verified_quote: Optional[Dict[str, Any]] = None
     host_comments: Optional[str] = None
     dishes_mentioned: Optional[List[str]] = None
     mention_context: Optional[str] = None
@@ -75,6 +77,7 @@ class EpisodeSummary(BaseModel):
     published_at: Optional[str] = None
     episode_summary: Optional[str] = None
     thumbnail_url: Optional[str] = None
+    video_url: Optional[str] = None
     add_to_page_count: int = 0
     reference_only_count: int = 0
     tasted_count: int = 0

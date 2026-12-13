@@ -3,7 +3,7 @@
 import { useState, useCallback, useEffect } from 'react';
 import Image from 'next/image';
 import useEmblaCarousel from 'embla-carousel-react';
-import { Heart, Star, Play, MapPin, ExternalLink, Camera, Calendar, ChevronLeft, Instagram } from 'lucide-react';
+import { Heart, Star, Play, MapPin, ExternalLink, Camera, Calendar, ChevronLeft, Instagram, Youtube, Newspaper } from 'lucide-react';
 import { Restaurant } from '@/types/restaurant';
 import { EpisodeBadge } from './EpisodeBadge';
 import { MentionLevelBadge } from './MentionLevelBadge';
@@ -12,6 +12,8 @@ import { useFavorites } from '@/contexts/favorites-context';
 import { normalizeHostOpinion, getPriceDisplay } from '@/lib/data-normalizer';
 import { getTimedYouTubeUrl } from '@/lib/youtube';
 import { getYouTubeEmbedUrl } from '@/lib/youtube-embed';
+import { isArticleId } from '@/lib/source';
+import { episodeDateLabel } from '@/lib/relative-date';
 
 interface RestaurantCardNewProps {
   restaurant: Restaurant;
@@ -72,13 +74,30 @@ export function RestaurantCardNew({
   className = '',
   imageUrl,
 }: RestaurantCardNewProps) {
+  const isCompactCard = variant === 'compact';
   const { isFavorite, addFavorite, removeFavorite } = useFavorites();
   const [imageError, setImageError] = useState(false);
   const [imageLoading, setImageLoading] = useState(true);
   const [showVideo, setShowVideo] = useState(false);
 
   const videoUrl = restaurant.episode_info?.video_url;
+  const channelName = restaurant.episode_info?.channel_name;
+  // Written sources (article reviews) are listed as links, not played. When the main
+  // source is an article it is named only there, not again in the creator line.
+  const primaryIsArticle = isArticleId(restaurant.episode_info?.video_id);
+  const articleMentions = (restaurant.mentions ?? []).filter((m) => m.youtube_url && isArticleId(m.video_id));
+  if (primaryIsArticle && videoUrl && !articleMentions.some((m) => m.video_id === restaurant.episode_info?.video_id)) {
+    articleMentions.unshift({
+      video_id: restaurant.episode_info?.video_id,
+      youtube_url: videoUrl,
+      channel_name: channelName,
+      episode_title: restaurant.episode_info?.title,
+    } as (typeof articleMentions)[number]);
+  }
   const embedUrl = videoUrl ? getYouTubeEmbedUrl(videoUrl, restaurant.mention_timestamp_seconds) : null;
+  const extraMentions = (restaurant.mentions ?? []).filter(
+    (m) => m.youtube_url && !isArticleId(m.video_id) && !(m.video_id === restaurant.episode_info?.video_id && (m.timestamp_seconds ?? null) === (restaurant.mention_timestamp_seconds ?? null))
+  );
 
   const [emblaRef, emblaApi] = useEmblaCarousel({
     loop: false,
@@ -176,11 +195,9 @@ export function RestaurantCardNew({
     metaItems.push(priceDisplay);
   }
 
-  // Format episode date
+  // Episode date: how long ago up to a month ("לפני 3 ימים"), the date after that.
   const episodeDate = restaurant.published_at || restaurant.episode_info?.published_at || restaurant.episode_info?.analysis_date;
-  const formattedDate = episodeDate
-    ? new Date(episodeDate).toLocaleDateString('he-IL', { day: 'numeric', month: 'short', year: 'numeric' })
-    : null;
+  const formattedDate = episodeDateLabel(episodeDate);
 
   // Extract episode number from video URL if available
   const getEpisodeNumber = (): number | undefined => {
@@ -190,7 +207,7 @@ export function RestaurantCardNew({
 
   const cardContent = (
     <article
-      className={`restaurant-card ${className}`}
+      className={`restaurant-card ${isCompactCard ? 'restaurant-card-compact' : ''} ${className}`}
       onClick={!showVideo ? onTap : undefined}
       role={onTap && !showVideo ? 'button' : undefined}
       tabIndex={onTap && !showVideo ? 0 : undefined}
@@ -227,9 +244,14 @@ export function RestaurantCardNew({
         {/* Overlay gradient */}
         <div className="absolute inset-0 overlay-dark" />
 
+        {/* White city tag in the photo corner */}
+        {restaurant.location?.city && !restaurant.is_closing && (
+          <span className="city-tag">{restaurant.location.city}</span>
+        )}
+
         {/* Status badges — top right on image (closed/closing only) */}
         {(!!restaurant.is_closing || restaurant.status === 'closed' || restaurant.status === 'סגור' || restaurant.status === 'closing_soon') && (
-          <div className="absolute top-3 right-3 z-10">
+          <div className="absolute top-3 left-3 z-10">
             {(!!restaurant.is_closing || restaurant.status === 'closed' || restaurant.status === 'סגור') && (
               <span className="px-2 py-1 bg-red-600 backdrop-blur-sm rounded text-white text-[10px] font-bold">
                 נסגר לצמיתות
@@ -244,10 +266,17 @@ export function RestaurantCardNew({
         )}
 
         {/* Bottom badges */}
-        <div className="absolute bottom-3 right-3 left-3 flex items-end justify-between">
-          <div />
-          <div className="flex items-center gap-2">
-            {photoCount > 1 && (
+        <div className="absolute bottom-3 right-3 left-3 flex items-end justify-between" data-testid="card-bottom-badges">
+          {/* Rating sticker: bottom corner, so it never covers the city tag at the top */}
+          {restaurant.rating?.google_rating != null && restaurant.rating.google_rating > 0 ? (
+            <div className="z-10 sticker-badge sticker-badge-sm">
+              {restaurant.rating.google_rating.toFixed(1)}
+            </div>
+          ) : (
+            <div />
+          )}
+          <div className="flex items-center gap-1.5 whitespace-nowrap">
+            {photoCount > 1 && !isCompactCard && (
               <span className="flex items-center gap-1 px-2 py-1 bg-black/50 backdrop-blur-sm rounded text-white text-xs font-medium">
                 <Camera className="w-3 h-3" />
                 {photoCount}
@@ -262,6 +291,17 @@ export function RestaurantCardNew({
       </div>
 
       {/* Content Section */}
+      {isCompactCard ? (
+        <div className="restaurant-card-content">
+          <h3 className="restaurant-card-title">
+            {restaurant.name_english || restaurant.name_hebrew || restaurant.google_places?.google_name}
+          </h3>
+          <div className="restaurant-card-sub">
+            {[restaurant.cuisine_type, channelName].filter(Boolean).join(' · ')}
+          </div>
+          {formattedDate && <div className="restaurant-card-date">{formattedDate}</div>}
+        </div>
+      ) : (
       <div className="restaurant-card-content">
         {/* Title + mention level badge */}
         <div className="flex items-center gap-2">
@@ -285,16 +325,46 @@ export function RestaurantCardNew({
           </div>
         )}
 
-        {/* Episode date + new badge */}
-        {formattedDate && (
+        {/* Creator + episode date + new badge */}
+        {((channelName && !primaryIsArticle) || formattedDate) && (
           <div className="flex items-center gap-1.5 text-xs text-[var(--color-ink-muted)] mt-0.5">
-            <Calendar className="w-3 h-3" />
-            <span>{formattedDate}</span>
+            {channelName && !primaryIsArticle && (
+              <span className="flex items-center gap-1 font-medium text-[var(--color-ink)]">
+                <Youtube className="w-3.5 h-3.5 text-[var(--color-accent)]" />
+                {channelName}
+              </span>
+            )}
+            {channelName && !primaryIsArticle && formattedDate && <span>·</span>}
+            {formattedDate && (
+              <>
+                <Calendar className="w-3 h-3" />
+                <span>{formattedDate}</span>
+              </>
+            )}
             {isNew && (
               <span className="px-1.5 py-0.5 bg-emerald-500 text-white text-[9px] font-bold rounded leading-none">
                 חדש
               </span>
             )}
+          </div>
+        )}
+
+        {/* Written sources that are not video (article reviews) */}
+        {articleMentions.length > 0 && (
+          <div className="flex flex-col gap-1 mt-1" data-testid="article-sources">
+            {articleMentions.map((m, i) => (
+              <a
+                key={`${m.video_id}-${i}`}
+                href={m.youtube_url ?? undefined}
+                target="_blank"
+                rel="noopener noreferrer"
+                onClick={(e) => e.stopPropagation()}
+                className="inline-flex items-center gap-1.5 text-xs font-medium text-[var(--color-accent)] hover:underline"
+              >
+                <Newspaper className="w-3.5 h-3.5" />
+                כתבה · {m.channel_name || 'עיתון'}{m.episode_title ? ` · ${m.episode_title}` : ''} ↗
+              </a>
+            ))}
           </div>
         )}
 
@@ -372,11 +442,12 @@ export function RestaurantCardNew({
           )}
         </div>
       </div>
+      )}
     </article>
   );
 
-  // If no video, render card without carousel wrapper
-  if (!embedUrl) return cardContent;
+  // If no video (or the compact grid tile), render card without carousel wrapper
+  if (!embedUrl || isCompactCard) return cardContent;
 
   // Swipeable card: slide 1 = restaurant card (96% width to peek YouTube), slide 2 = YouTube embed
   return (
@@ -406,6 +477,24 @@ export function RestaurantCardNew({
               </div>
             )}
           </div>
+          {/* Additional episode mentions */}
+          {extraMentions.length > 0 && (
+            <div className="w-full px-3 py-2 flex flex-col gap-1">
+              <span className="text-white/60 text-[11px] font-medium">אזכורים נוספים:</span>
+              {extraMentions.map((m, i) => (
+                <button
+                  key={`${m.video_id}-${i}`}
+                  onClick={(e) => {
+                    e.stopPropagation();
+                    if (m.youtube_url) window.open(m.youtube_url, '_blank');
+                  }}
+                  className="text-white/80 text-xs font-medium hover:text-white text-right transition-colors"
+                >
+                  צפה · {m.channel_name ? `${m.channel_name} · ` : ''}{m.episode_title || 'פרק'}{m.timestamp_display ? ` · ${m.timestamp_display}` : ''}
+                </button>
+              ))}
+            </div>
+          )}
           {/* Back to card button */}
           <button
             onClick={() => emblaApi?.scrollTo(0)}

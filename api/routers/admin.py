@@ -339,15 +339,14 @@ async def list_restaurants_admin(
 
     # Admin sees ALL restaurants including hidden ones (no is_hidden filter)
 
-    # Apply filters
-    if search:
-        search_lower = search.lower()
+    if search and search.strip():
+        needle = search.strip().casefold()
         restaurants = [
             r for r in restaurants
-            if search_lower in r.get("name_hebrew", "").lower()
-            or search_lower in r.get("name_english", "").lower()
-            or search_lower in (r.get("location", {}) or {}).get("city", "").lower()
-            or search_lower in r.get("cuisine_type", "").lower()
+            if any(needle in (value or '').casefold() for value in (
+                r.get('name_hebrew'), r.get('name_english'), r.get('cuisine_type'),
+                *((r.get('location') or {}).get(field) for field in ('city', 'address', 'neighborhood')),
+            ))
         ]
 
     if filter_status:
@@ -403,13 +402,13 @@ async def get_restaurant_admin(
     restaurant_id: str,
     user: dict = Depends(get_current_user),
 ):
-    """Get restaurant by ID."""
-    file_path = RESTAURANTS_DIR / f"{restaurant_id}.json"
-    if not file_path.exists():
-        raise HTTPException(status_code=404, detail="Restaurant not found")
+    """Read the same SQLite record that the admin PATCH endpoint updates."""
+    from database import get_database
 
-    with open(file_path, "r", encoding="utf-8") as f:
-        return json.load(f)
+    restaurant = get_database().get_restaurant(restaurant_id)
+    if not restaurant or restaurant.get('id') != restaurant_id:
+        raise HTTPException(status_code=404, detail="Restaurant not found")
+    return restaurant
 
 
 @router.post(
@@ -489,16 +488,70 @@ async def patch_restaurant_admin(
     allowed = {
         'name_hebrew', 'name_english', 'google_name', 'city', 'neighborhood',
         'address', 'region', 'cuisine_type', 'price_range', 'status',
-        'host_opinion', 'host_comments', 'engaging_quote', 'instagram_url',
+        'host_opinion', 'host_comments', 'engaging_quote', 'instagram_url', 'mention_level',
         'contact_phone', 'contact_website', 'is_hidden', 'is_closing', 'country',
         'latitude', 'longitude', 'google_place_id',
+        'image_url', 'photos', 'image_credit', 'image_source',
     }
+
+    if 'mention_level' in body and body['mention_level'] not in (None, 'נטעם', 'הוזכר'):
+        raise HTTPException(status_code=422, detail="mention_level must be נטעם, הוזכר, or null")
+
+    # Truthful photo provenance (see docs/episode-publication-quality.md). A
+    # recorded source always needs a credit, so a creator/editorial/directory
+    # image is never shown looking like the venue's own photo.
+    IMAGE_SOURCE_KINDS = {
+        'venue_owned', 'venue_booking_listing', 'venue_delivery_listing',
+        'creator_owned', 'editorial', 'directory',
+    }
+    if 'image_source' in body:
+        value = body['image_source']
+        if value not in (None, '') and value not in IMAGE_SOURCE_KINDS:
+            raise HTTPException(status_code=422, detail="image_source must be a known photo source kind, or empty to clear")
+        body['image_source'] = value or None
+    if 'image_credit' in body:
+        value = body['image_credit']
+        if value is not None and (not isinstance(value, str) or len(value) > 300):
+            raise HTTPException(status_code=422, detail="image_credit must be a string up to 300 characters, or null to clear")
+        if isinstance(value, str) and not value.strip():
+            body['image_credit'] = None
+
+    # Curated venue-image assignment (see docs/venue-image-storage.md). The
+    # frontend only renders a stored image_url directly when it is an https
+    # URL, so anything else would silently fall through to the photo proxy.
+    if 'image_url' in body:
+        value = body['image_url']
+        if not isinstance(value, str) or len(value) > 500 or (value and not value.startswith('https://')):
+            raise HTTPException(status_code=422, detail="image_url must be an https URL up to 500 characters, or an empty string to clear")
+    # Cards prefer Google photos[] over image_url; assigning a curated hero to
+    # a venue with stale Google photos requires clearing photos explicitly.
+    if 'photos' in body:
+        value = body['photos']
+        if not isinstance(value, list) or any(not isinstance(item, dict) for item in value):
+            raise HTTPException(status_code=422, detail="photos must be a list of photo objects")
+        try:
+            json.dumps(value)
+        except (TypeError, ValueError):
+            raise HTTPException(status_code=422, detail="photos must be JSON serializable")
 
     updates = {k: v for k, v in body.items() if k in allowed}
     if not updates:
         raise HTTPException(status_code=400, detail="No valid fields to update")
 
     db = get_database()
+    if updates.get('image_url') == '':
+        # Clearing the curated image clears its provenance with it.
+        updates['image_credit'] = None
+        updates['image_source'] = None
+    elif any(k in updates for k in ('image_source', 'image_credit')):
+        existing = db.get_restaurant(restaurant_id)
+        if not existing:
+            raise HTTPException(status_code=404, detail="Restaurant not found")
+        merged_source = updates.get('image_source', existing.get('image_source'))
+        merged_credit = updates.get('image_credit', existing.get('image_credit'))
+        if merged_source and not (isinstance(merged_credit, str) and merged_credit.strip()):
+            raise HTTPException(status_code=422, detail="image_source requires a non-empty image_credit")
+
     success = db.update_restaurant(restaurant_id, **updates)
     if not success:
         raise HTTPException(status_code=404, detail="Restaurant not found")
@@ -795,3 +848,56 @@ async def get_restaurant_verification(
             "analysis_date": restaurant.get("episode_info", {}).get("analysis_date", "")
         }
     }
+
+
+@router.get(
+    "/backup/database",
+    summary="Download a consistent copy of the SQLite database (admin)",
+    description=(
+        "Creates a point-in-time consistent copy of the production SQLite "
+        "database with VACUUM INTO and returns it as a file download. "
+        "Intended for scheduled off-site backups (e.g. a GitHub Action). "
+        "Requires admin role."
+    ),
+)
+def download_database_backup(
+    user: dict = Depends(require_role(["admin", "super_admin"])),
+):
+    # Sync on purpose: FastAPI runs it in the thread pool, so VACUUM INTO
+    # does not block other requests while the copy is made.
+    import sqlite3
+    import tempfile
+    from fastapi.responses import FileResponse
+    from starlette.background import BackgroundTask
+
+    # Imported lazily: routers.restaurants imports require_role from this
+    # module, so a top-level import here would be circular.
+    from routers.restaurants import _get_data_directory
+
+    db_path = _get_data_directory() / "where2eat.db"
+    if not db_path.exists():
+        raise HTTPException(status_code=404, detail="SQLite database not found")
+
+    # VACUUM INTO produces a consistent copy even while the app is writing,
+    # and refuses to overwrite an existing file.
+    fd, tmp_path = tempfile.mkstemp(prefix="where2eat-backup-", suffix=".db")
+    os.close(fd)
+    os.unlink(tmp_path)
+    try:
+        conn = sqlite3.connect(str(db_path))
+        try:
+            conn.execute("VACUUM INTO ?", (tmp_path,))
+        finally:
+            conn.close()
+    except Exception as e:
+        if os.path.exists(tmp_path):
+            os.unlink(tmp_path)
+        raise HTTPException(status_code=500, detail=f"Backup failed: {e}")
+
+    filename = f"where2eat-backup-{datetime.utcnow().strftime('%Y-%m-%d')}.db"
+    return FileResponse(
+        tmp_path,
+        media_type="application/octet-stream",
+        filename=filename,
+        background=BackgroundTask(os.unlink, tmp_path),
+    )

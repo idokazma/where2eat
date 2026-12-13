@@ -12,7 +12,7 @@ interface HeaderProps {
 }
 
 export function Header({
-  title = 'Where2Eat',
+  title = 'where2eat',
   showSearch = false,
   showSettings = true,
   onSearchClick,
@@ -20,7 +20,7 @@ export function Header({
 }: HeaderProps) {
   return (
     <header className="header">
-      <Link href="/" className="header-title">
+      <Link href="/home" className="header-title">
         {title}
       </Link>
 

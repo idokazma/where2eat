@@ -2,13 +2,18 @@
 
 import { useState, useEffect, useMemo, useCallback } from 'react';
 import { useRouter } from 'next/navigation';
-import { Search, Shuffle, X } from 'lucide-react';
+import { CalendarClock, Search, Shuffle, X } from 'lucide-react';
 import { Restaurant, getCoordinates } from '@/types/restaurant';
 import { PageLayout } from '@/components/layout';
-import { FilterBar, LocationFilter } from '@/components/filters';
+import { LocationFilter, CreatorFilter, ActiveFilterTags, type ActiveFilterTag } from '@/components/filters';
 import { DiscoveryFeed } from '@/components/feed';
+import { HomeHero } from '@/components/HomeHero';
+import { EpisodeCircles } from '@/components/stories/EpisodeCircles';
+import { ChatEntryButton } from '@/components/chat';
 import { PageLoadingSkeleton } from '@/components/ui/skeleton';
 import { useLocationFilter } from '@/contexts/location-filter-context';
+import { isListed } from '@/lib/restaurant-visibility';
+import { recencyWeightedOrder, pageLoadFeedSeed, pinFirst } from '@/lib/feed-order';
 import { useSettings } from '@/contexts/settings-context';
 import { useFavorites } from '@/contexts/favorites-context';
 import { endpoints } from '@/lib/config';
@@ -50,6 +55,10 @@ export function HomePageNew() {
   const [allRestaurants, setAllRestaurants] = useState<Restaurant[]>([]);
   const [isLoading, setIsLoading] = useState(true);
   const [error, setError] = useState<string | null>(null);
+  // Total listed restaurants from the API, known from the first page on
+  const [feedTotal, setFeedTotal] = useState<number | null>(null);
+  // Cards from the first feed page: kept on top when the full list arrives
+  const [firstPageIds, setFirstPageIds] = useState<Set<string> | null>(null);
 
   // Progressive rendering — how many to show
   const [renderCount, setRenderCount] = useState(RENDER_BATCH);
@@ -57,8 +66,22 @@ export function HomePageNew() {
   // Search (instant, client-side)
   const [searchQuery, setSearchQuery] = useState('');
 
+  // Creator/channel filter (client-side)
+  const [selectedCreator, setSelectedCreator] = useState<string | null>(null);
+
   // Feeling Lucky — shuffle seed (null = default order, number = shuffled)
   const [shuffleSeed, setShuffleSeed] = useState<number | null>(null);
+
+  // Probabilistic feed seed: fresh on every page load (every visit and every
+  // refresh shows a different mix), but kept when coming back to the feed
+  // from a restaurant page, so the visitor finds the same order.
+  const [feedSeed] = useState(pageLoadFeedSeed);
+  // "Now" for recency weights, fixed per mount so the order doesn't drift.
+  const [feedNow] = useState(() => Date.now());
+
+  // Sort: 'feed' is the default probabilistic feed (recency-weighted);
+  // 'added' shows places by when they joined the site (created_at), newest first
+  const [sortMode, setSortMode] = useState<'feed' | 'added'>('feed');
 
   const handleShuffle = useCallback(() => {
     setShuffleSeed(Date.now());
@@ -74,23 +97,54 @@ export function HomePageNew() {
   // Favorites context
   const { setAllRestaurants: setFavoriteContext } = useFavorites();
 
-  // Fetch all restaurants once
+  // First feed page: small enough that cards render almost immediately.
+  // Preloaded from the HTML (see the <link rel="preload"> below), so the
+  // request usually starts while the JS is still downloading.
+  const FIRST_PAGE_PARAMS: Record<string, string> = { page: '1', limit: '30' };
+
+  // Fetch the feed in two stages: a small first page for instant cards,
+  // then the full slim list in the background so search and filters cover
+  // every restaurant.
+  // The slim feed endpoint, or the full search endpoint when the feed isn't
+  // available (e.g. the frontend deployed before the API).
+  const fetchFeed = async (params: Record<string, string>) => {
+    const res = await fetch(endpoints.restaurants.feed(params));
+    if (res.ok) return res.json();
+    const fallback = await fetch(endpoints.restaurants.search(params));
+    if (!fallback.ok) throw new Error(`feed ${res.status}, search ${fallback.status}`);
+    return fallback.json();
+  };
+
   const loadAll = useCallback(async () => {
     setIsLoading(true);
     setError(null);
     try {
-      const params: Record<string, string> = { page: '1', limit: '500' };
-      const response = await fetch(endpoints.restaurants.search(params));
-      const data = await response.json();
+      const firstData = await fetchFeed(FIRST_PAGE_PARAMS);
+      if (firstData.restaurants) {
+        setAllRestaurants(firstData.restaurants);
+        setFavoriteContext(firstData.restaurants);
+        setFirstPageIds(new Set(firstData.restaurants.map((r: Restaurant) => r.id)));
+      }
+      if (typeof firstData.total === 'number') setFeedTotal(firstData.total);
+      setIsLoading(false);
+    } catch {
+      setError('לא ניתן לטעון מסעדות');
+      setIsLoading(false);
+      return;
+    }
+
+    // Stage 2: if it fails, the first page stays on screen.
+    try {
+      const data = await fetchFeed({ page: '1', limit: '500' });
       if (data.restaurants) {
         setAllRestaurants(data.restaurants);
         setFavoriteContext(data.restaurants);
       }
+      if (typeof data.total === 'number') setFeedTotal(data.total);
     } catch {
-      setError('לא ניתן לטעון מסעדות');
-    } finally {
-      setIsLoading(false);
+      // keep the first page
     }
+    // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [setFavoriteContext]);
 
   useEffect(() => {
@@ -100,7 +154,41 @@ export function HomePageNew() {
   // Reset render count when filters change
   useEffect(() => {
     setRenderCount(RENDER_BATCH);
-  }, [searchQuery, locationFilter.mode, locationFilter.city, locationFilter.neighborhood]);
+  }, [searchQuery, selectedCreator, locationFilter.mode, locationFilter.city, locationFilter.neighborhood]);
+
+  // Distinct creators across episodes and per-mention attribution
+  const creators = useMemo(() => {
+    const names = new Set<string>();
+    for (const r of allRestaurants) {
+      const main = r.episode_info?.channel_name?.trim();
+      if (main) names.add(main);
+      for (const m of r.mentions ?? []) {
+        const cn = m.channel_name?.trim();
+        if (cn) names.add(cn);
+      }
+    }
+    return [...names].sort((a, b) => a.localeCompare(b, 'he'));
+  }, [allRestaurants]);
+
+  // Restaurants per source (a restaurant counts once per source, whether the
+  // source is its main episode or one of its extra mentions)
+  const creatorCounts = useMemo(() => {
+    const counts: Record<string, number> = {};
+    let total = 0;
+    for (const r of allRestaurants) {
+      if (!isListed(r)) continue;
+      total += 1;
+      const names = new Set<string>();
+      const main = r.episode_info?.channel_name?.trim();
+      if (main) names.add(main);
+      for (const m of r.mentions ?? []) {
+        const cn = m.channel_name?.trim();
+        if (cn) names.add(cn);
+      }
+      names.forEach((n) => { counts[n] = (counts[n] ?? 0) + 1; });
+    }
+    return { counts, total };
+  }, [allRestaurants]);
 
   // Stable references for memo deps
   const locMode = locationFilter.mode;
@@ -111,7 +199,7 @@ export function HomePageNew() {
 
   // Client-side filter + sort (instant)
   const processedRestaurants = useMemo(() => {
-    let result = allRestaurants.filter((r) => !r.is_hidden && !r.is_closing && r.status !== 'closed' && r.status !== 'סגור');
+    let result = allRestaurants.filter(isListed);
 
     // Search by name, English name, cuisine, host comments
     if (searchQuery.trim()) {
@@ -122,6 +210,15 @@ export function HomePageNew() {
           r.name_english?.toLowerCase().includes(q) ||
           r.cuisine_type?.toLowerCase().includes(q) ||
           r.host_comments?.toLowerCase().includes(q)
+      );
+    }
+
+    // Filter by creator/channel (episode or any of its mentions)
+    if (selectedCreator) {
+      result = result.filter(
+        (r) =>
+          r.episode_info?.channel_name === selectedCreator ||
+          (r.mentions ?? []).some((m) => m.channel_name === selectedCreator)
       );
     }
 
@@ -163,10 +260,22 @@ export function HomePageNew() {
         r,
         rand: Math.sin(shuffleSeed + i * 127.1) * 43758.5453 % 1,
       })).sort((a, b) => a.rand - b.rand).map(({ r }) => r);
+    } else if (sortMode === 'added') {
+      // Last added: when the place joined the site, newest first. created_at
+      // is "YYYY-MM-DD HH:MM:SS", so plain string compare is chronological.
+      result = [...result].sort((a, b) =>
+        (b.created_at || '').localeCompare(a.created_at || '')
+      );
+    } else {
+      // Default: recency-weighted probabilistic order. Recently added places
+      // are more likely to appear near the top, but the mix changes on every
+      // visit (fresh feedSeed per page load) so the feed stays alive.
+      // Cards already shown from the first page stay on top (same order).
+      result = pinFirst(recencyWeightedOrder(result, feedSeed, feedNow), firstPageIds);
     }
 
     return result;
-  }, [allRestaurants, searchQuery, locMode, locCity, locNeighborhood, locLat, locLng, settings.showOnlyIsrael, shuffleSeed]);
+  }, [allRestaurants, searchQuery, selectedCreator, locMode, locCity, locNeighborhood, locLat, locLng, settings.showOnlyIsrael, shuffleSeed, sortMode, feedSeed, feedNow, firstPageIds]);
 
   // Slice for progressive rendering
   const visibleRestaurants = useMemo(
@@ -187,9 +296,31 @@ export function HomePageNew() {
     }
   };
 
+  const activeTags: ActiveFilterTag[] = [];
+  if (locationFilter.mode === 'nearby') {
+    activeTags.push({ key: 'loc', label: 'קרוב אליי', clear: locationFilter.clearLocation });
+  } else if (locationFilter.mode === 'manual' && locationFilter.isActive) {
+    activeTags.push({ key: 'loc', label: locationFilter.getDisplayLabel(), clear: locationFilter.clearLocation });
+  }
+  if (selectedCreator) {
+    activeTags.push({ key: 'creator', label: selectedCreator, clear: () => setSelectedCreator(null) });
+  }
+
+  // Starts the first feed request while the JS is still downloading: React
+  // hoists this <link> into <head>, including in the prerendered HTML.
+  const feedPreload = (
+    <link
+      rel="preload"
+      as="fetch"
+      href={endpoints.restaurants.feed(FIRST_PAGE_PARAMS)}
+      crossOrigin="anonymous"
+    />
+  );
+
   if (isLoading) {
     return (
       <PageLayout showHeader showBottomNav>
+        {feedPreload}
         <PageLoadingSkeleton />
       </PageLayout>
     );
@@ -198,12 +329,13 @@ export function HomePageNew() {
   if (error) {
     return (
       <PageLayout showHeader showBottomNav>
+        {feedPreload}
         <div className="flex items-center justify-center min-h-[60vh]">
           <div className="text-center px-4">
             <p className="text-lg font-medium text-[var(--color-negative)]">{error}</p>
             <button
               onClick={loadAll}
-              className="mt-4 px-6 py-3 bg-[var(--color-accent)] text-white rounded-lg font-medium"
+              className="mt-4 px-6 py-3 bg-[var(--color-accent)] text-[var(--color-on-accent)] rounded-lg font-medium"
             >
               נסה שוב
             </button>
@@ -214,45 +346,47 @@ export function HomePageNew() {
   }
 
   return (
-    <PageLayout showHeader showBottomNav showSearch={false}>
-      {/* Search + Filters */}
+    <PageLayout
+      showHeader
+      showBottomNav
+      showSearch={false}
+      headerRightContent={<span className="count-pill" aria-label="מספר מסעדות">{feedTotal ?? allRestaurants.length}</span>}
+    >
+      {/* Episode story circles: the top of the main screen, Instagram-style */}
+      <EpisodeCircles restaurants={allRestaurants} />
+
+      {/* Floating entry to the chat; renders only when the server has chat turned on */}
+      <ChatEntryButton />
+
+      {/* Hero */}
+      <HomeHero />
+
+      {/* Search + filters: one compact row. Filters are icon buttons; what is active shows as
+          removable tags underneath (only when something is on). */}
       <div className="animate-fade-up stagger-section-1">
-        <div className="px-4 pt-3 pb-1">
-          <div className="relative">
+        <div className="px-4 pt-3 pb-1 flex items-center gap-2">
+          <div className="relative flex-1 min-w-0">
             <Search className="absolute right-3 top-1/2 -translate-y-1/2 w-4 h-4 text-[var(--color-ink-subtle)]" />
             <input
+              id="search"
               type="text"
               placeholder="חיפוש מסעדה..."
               value={searchQuery}
               onChange={(e) => setSearchQuery(e.target.value)}
-              className="w-full pr-9 pl-4 py-2.5 bg-[var(--color-surface)] border border-[var(--color-border)] rounded-lg text-sm text-[var(--color-ink)] placeholder:text-[var(--color-ink-subtle)] focus:outline-none focus:ring-2 focus:ring-[var(--color-accent)]"
+              className="w-full h-11 pr-9 pl-4 bg-[var(--color-surface-elevated)] border-2 border-[var(--color-ink)] rounded-full text-sm text-[var(--color-ink)] placeholder:text-[var(--color-ink-subtle)] focus:outline-none focus:ring-2 focus:ring-[var(--color-accent)]"
             />
           </div>
+          <LocationFilter iconOnly />
+          <CreatorFilter
+            iconOnly
+            creators={creators}
+            selected={selectedCreator}
+            onSelect={setSelectedCreator}
+            counts={creatorCounts.counts}
+            totalCount={creatorCounts.total}
+          />
         </div>
-        <FilterBar>
-          <LocationFilter />
-          <div className="flex items-center shrink-0">
-            <button
-              onClick={handleShuffle}
-              className={`flex items-center gap-1.5 px-3 py-1.5 text-sm font-medium transition-colors ${
-                shuffleSeed !== null
-                  ? 'bg-[var(--color-accent)] text-white rounded-r-none rounded-l-full border-r border-white/20'
-                  : 'bg-[var(--color-surface)] text-[var(--color-ink-subtle)] border border-[var(--color-border)] rounded-full'
-              }`}
-            >
-              <Shuffle className="w-3.5 h-3.5" />
-              <span>ערבב</span>
-            </button>
-            {shuffleSeed !== null && (
-              <button
-                onClick={() => setShuffleSeed(null)}
-                className="flex items-center px-2 py-1.5 bg-[var(--color-accent)] text-white rounded-l-none rounded-r-full"
-              >
-                <X className="w-3.5 h-3.5" />
-              </button>
-            )}
-          </div>
-        </FilterBar>
+        <ActiveFilterTags tags={activeTags} />
       </div>
 
       {/* Discovery Feed — progressive render */}
@@ -266,6 +400,42 @@ export function HomePageNew() {
           isLoadingMore={false}
           onLoadMore={handleLoadMore}
           className="mt-2 pb-8"
+          headerActions={
+            <div className="flex items-center shrink-0 gap-2">
+              <button
+                onClick={() => setSortMode((m) => (m === 'added' ? 'feed' : 'added'))}
+                aria-label={sortMode === 'added' ? 'בטל מיון לפי נוספו לאחרונה' : 'מיין לפי נוספו לאחרונה'}
+                aria-pressed={sortMode === 'added'}
+                className={`flex items-center justify-center h-9 gap-1.5 text-sm font-medium transition-colors ${
+                  sortMode === 'added'
+                    ? 'px-3 bg-[var(--color-accent)] text-[var(--color-on-accent)] rounded-full border-2 border-[var(--color-ink)]'
+                    : 'w-9 bg-[var(--color-surface-elevated)] text-[var(--color-ink)] border-2 border-[var(--color-ink)] rounded-full'
+                }`}
+              >
+                <CalendarClock className="w-4 h-4" />
+                {sortMode === 'added' && <span>נוסף לאחרונה</span>}
+              </button>
+              <button
+                onClick={handleShuffle}
+                aria-label="ערבב"
+                className={`flex items-center justify-center h-9 text-sm font-medium transition-colors ${
+                  shuffleSeed !== null
+                    ? 'w-9 bg-[var(--color-accent)] text-[var(--color-on-accent)] rounded-r-none rounded-l-full border-2 border-[var(--color-ink)]'
+                    : 'w-9 bg-[var(--color-surface-elevated)] text-[var(--color-ink)] border-2 border-[var(--color-ink)] rounded-full font-bold'
+                }`}
+              >
+                <Shuffle className="w-4 h-4" />
+              </button>
+              {shuffleSeed !== null && (
+                <button
+                  onClick={() => setShuffleSeed(null)}
+                  className="flex items-center h-9 px-2 bg-[var(--color-accent)] text-[var(--color-on-accent)] rounded-l-none rounded-r-full border-2 border-r-0 border-[var(--color-ink)]"
+                >
+                  <X className="w-3.5 h-3.5" />
+                </button>
+              )}
+            </div>
+          }
         />
       </div>
 

@@ -17,6 +17,7 @@ from datetime import datetime
 from typing import Dict, List, Optional, Any, Callable
 import json
 import re
+import sqlite3
 
 # Add project paths
 PROJECT_ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
@@ -58,7 +59,7 @@ class BackendService:
         if self._transcript_collector is None:
             try:
                 from youtube_transcript_collector import YouTubeTranscriptCollector
-                self._transcript_collector = YouTubeTranscriptCollector()
+                self._transcript_collector = YouTubeTranscriptCollector(database=self.db)
             except ImportError:
                 raise ImportError("YouTubeTranscriptCollector not available")
         return self._transcript_collector
@@ -144,11 +145,13 @@ class BackendService:
             try:
                 from unified_restaurant_analyzer import UnifiedRestaurantAnalyzer
                 self._analyzer = UnifiedRestaurantAnalyzer()
-            except ImportError:
+            except (ImportError, ValueError):
+                # ValueError: unified analyzer raises when GEMINI_API_KEY is unset;
+                # fall back to the Claude analyzer instead of failing the check.
                 try:
                     from claude_restaurant_analyzer import ClaudeRestaurantAnalyzer
                     self._analyzer = ClaudeRestaurantAnalyzer()
-                except ImportError:
+                except (ImportError, ValueError):
                     raise ImportError("No restaurant analyzer available")
         return self._analyzer
 
@@ -189,6 +192,21 @@ class BackendService:
                 'language': transcript_data.get('language', 'he'),
                 'segments': transcript_data.get('segments', [])
             })
+
+            episode_info = analysis_result.get('episode_info', {})
+            if str(episode_info.get('processing_method', '')).endswith('_error'):
+                return {
+                    'success': False,
+                    'error': analysis_result.get('episode_summary', 'Analysis failed'),
+                    'video_id': transcript_data.get('video_id'),
+                    'restaurants': []
+                }
+
+            # A model cannot certify that a separate source/pixel review ran.
+            # Reviewed drafts are submitted later through the authenticated seed.
+            restaurants = analysis_result.get('restaurants', [])
+            for restaurant in restaurants:
+                restaurant.pop('publication_review', None)
 
             return {
                 'success': True,
@@ -623,6 +641,32 @@ class BackendService:
         if progress_callback:
             progress_callback('saving_results', 0.8)
 
+        # Review evidence is intentionally separate from model output. Analysis
+        # may finish, but incomplete evidence must not create a live episode.
+        if save_to_db and restaurants:
+            from publication_quality import publication_issues
+            from pathlib import Path
+            blockers = publication_issues(
+                restaurants, transcript_result.get('segments', []), video_id,
+                Path(os.getenv('DATABASE_DIR', str(Path(self.db.db_path).parent))) / 'venue_images',
+            )
+            result['steps']['publication_quality'] = {'passed': not blockers, 'blockers': blockers}
+            if blockers:
+                result['success'] = False
+                result['needs_review'] = True
+                result['error'] = 'Publication review required; no episode or restaurant data saved'
+                # Preserve the paid analysis so a reviewer need not rerun it.
+                from publication_quality import save_review_draft
+                try:
+                    result['review_draft'] = save_review_draft(
+                        video_id, restaurants, transcript_result.get('segments', []),
+                        result['steps']['publication_quality'],
+                        Path(os.getenv('DATABASE_DIR', str(Path(self.db.db_path).parent))),
+                    )
+                except OSError as exc:
+                    result['review_draft_error'] = str(exc)
+                return result
+
         # Step 6: Save to database
         if save_to_db and restaurants:
             try:
@@ -655,11 +699,25 @@ class BackendService:
                     # channel_name comes from transcript result
                     if not data_copy.get('channel_name'):
                         data_copy['channel_name'] = transcript_result.get('channel_name')
-                    restaurant_id = self.db.create_restaurant(
-                        name_hebrew=name_hebrew,
-                        episode_id=episode_id,
-                        **data_copy
-                    )
+                    try:
+                        restaurant_id = self.db.create_restaurant(
+                            name_hebrew=name_hebrew,
+                            episode_id=episode_id,
+                            **data_copy
+                        )
+                    except sqlite3.IntegrityError as exc:
+                        if 'google_place_id' not in str(exc):
+                            raise
+                        # A visible row already carries this Google place (same
+                        # place matched in two chunks or a prior episode). Keep
+                        # the restaurant but drop the duplicate place link.
+                        data_copy['google_place_id'] = None
+                        data_copy.pop('google_places', None)
+                        restaurant_id = self.db.create_restaurant(
+                            name_hebrew=name_hebrew,
+                            episode_id=episode_id,
+                            **data_copy
+                        )
                     restaurant_ids.append(restaurant_id)
 
                 result['steps']['database'] = {
@@ -695,9 +753,9 @@ class BackendService:
                                     existing_r = session.query(RestaurantModel).filter_by(id=rid).first()
                                     if existing_r:
                                         continue
-                                location = restaurant_data.get('location', {})
-                                contact = restaurant_data.get('contact_info', {})
-                                rating = restaurant_data.get('rating', {})
+                                location = restaurant_data.get('location') or {}
+                                contact = restaurant_data.get('contact_info') or {}
+                                rating = restaurant_data.get('rating') or {}
                                 gp = restaurant_data.get('google_places', {}) or {}
                                 r_model = RestaurantModel(
                                     id=rid,
@@ -746,6 +804,12 @@ class BackendService:
                     'success': False,
                     'error': str(e)
                 }
+
+        db_step = result['steps'].get('database')
+        if save_to_db and restaurants and db_step is not None and not db_step.get('success'):
+            result['success'] = False
+            result['error'] = f"Failed to save results to database: {db_step.get('error')}"
+            return result
 
         if progress_callback:
             progress_callback('completed', 1.0)
