@@ -2,16 +2,18 @@
 
 import { useState, useEffect, useMemo, useCallback } from 'react';
 import { useRouter } from 'next/navigation';
-import { Search, Shuffle, X } from 'lucide-react';
+import { CalendarClock, Search, Shuffle, X } from 'lucide-react';
 import { Restaurant, getCoordinates } from '@/types/restaurant';
 import { PageLayout } from '@/components/layout';
 import { LocationFilter, CreatorFilter, ActiveFilterTags, type ActiveFilterTag } from '@/components/filters';
 import { DiscoveryFeed } from '@/components/feed';
 import { HomeHero } from '@/components/HomeHero';
 import { EpisodeCircles } from '@/components/stories/EpisodeCircles';
+import { ChatEntryButton } from '@/components/chat';
 import { PageLoadingSkeleton } from '@/components/ui/skeleton';
 import { useLocationFilter } from '@/contexts/location-filter-context';
 import { isListed } from '@/lib/restaurant-visibility';
+import { recencyWeightedOrder, pageLoadFeedSeed, pinFirst } from '@/lib/feed-order';
 import { useSettings } from '@/contexts/settings-context';
 import { useFavorites } from '@/contexts/favorites-context';
 import { endpoints } from '@/lib/config';
@@ -53,6 +55,10 @@ export function HomePageNew() {
   const [allRestaurants, setAllRestaurants] = useState<Restaurant[]>([]);
   const [isLoading, setIsLoading] = useState(true);
   const [error, setError] = useState<string | null>(null);
+  // Total listed restaurants from the API, known from the first page on
+  const [feedTotal, setFeedTotal] = useState<number | null>(null);
+  // Cards from the first feed page: kept on top when the full list arrives
+  const [firstPageIds, setFirstPageIds] = useState<Set<string> | null>(null);
 
   // Progressive rendering — how many to show
   const [renderCount, setRenderCount] = useState(RENDER_BATCH);
@@ -65,6 +71,17 @@ export function HomePageNew() {
 
   // Feeling Lucky — shuffle seed (null = default order, number = shuffled)
   const [shuffleSeed, setShuffleSeed] = useState<number | null>(null);
+
+  // Probabilistic feed seed: fresh on every page load (every visit and every
+  // refresh shows a different mix), but kept when coming back to the feed
+  // from a restaurant page, so the visitor finds the same order.
+  const [feedSeed] = useState(pageLoadFeedSeed);
+  // "Now" for recency weights, fixed per mount so the order doesn't drift.
+  const [feedNow] = useState(() => Date.now());
+
+  // Sort: 'feed' is the default probabilistic feed (recency-weighted);
+  // 'added' shows places by when they joined the site (created_at), newest first
+  const [sortMode, setSortMode] = useState<'feed' | 'added'>('feed');
 
   const handleShuffle = useCallback(() => {
     setShuffleSeed(Date.now());
@@ -80,23 +97,54 @@ export function HomePageNew() {
   // Favorites context
   const { setAllRestaurants: setFavoriteContext } = useFavorites();
 
-  // Fetch all restaurants once
+  // First feed page: small enough that cards render almost immediately.
+  // Preloaded from the HTML (see the <link rel="preload"> below), so the
+  // request usually starts while the JS is still downloading.
+  const FIRST_PAGE_PARAMS: Record<string, string> = { page: '1', limit: '30' };
+
+  // Fetch the feed in two stages: a small first page for instant cards,
+  // then the full slim list in the background so search and filters cover
+  // every restaurant.
+  // The slim feed endpoint, or the full search endpoint when the feed isn't
+  // available (e.g. the frontend deployed before the API).
+  const fetchFeed = async (params: Record<string, string>) => {
+    const res = await fetch(endpoints.restaurants.feed(params));
+    if (res.ok) return res.json();
+    const fallback = await fetch(endpoints.restaurants.search(params));
+    if (!fallback.ok) throw new Error(`feed ${res.status}, search ${fallback.status}`);
+    return fallback.json();
+  };
+
   const loadAll = useCallback(async () => {
     setIsLoading(true);
     setError(null);
     try {
-      const params: Record<string, string> = { page: '1', limit: '500' };
-      const response = await fetch(endpoints.restaurants.search(params));
-      const data = await response.json();
+      const firstData = await fetchFeed(FIRST_PAGE_PARAMS);
+      if (firstData.restaurants) {
+        setAllRestaurants(firstData.restaurants);
+        setFavoriteContext(firstData.restaurants);
+        setFirstPageIds(new Set(firstData.restaurants.map((r: Restaurant) => r.id)));
+      }
+      if (typeof firstData.total === 'number') setFeedTotal(firstData.total);
+      setIsLoading(false);
+    } catch {
+      setError('לא ניתן לטעון מסעדות');
+      setIsLoading(false);
+      return;
+    }
+
+    // Stage 2: if it fails, the first page stays on screen.
+    try {
+      const data = await fetchFeed({ page: '1', limit: '500' });
       if (data.restaurants) {
         setAllRestaurants(data.restaurants);
         setFavoriteContext(data.restaurants);
       }
+      if (typeof data.total === 'number') setFeedTotal(data.total);
     } catch {
-      setError('לא ניתן לטעון מסעדות');
-    } finally {
-      setIsLoading(false);
+      // keep the first page
     }
+    // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [setFavoriteContext]);
 
   useEffect(() => {
@@ -212,10 +260,22 @@ export function HomePageNew() {
         r,
         rand: Math.sin(shuffleSeed + i * 127.1) * 43758.5453 % 1,
       })).sort((a, b) => a.rand - b.rand).map(({ r }) => r);
+    } else if (sortMode === 'added') {
+      // Last added: when the place joined the site, newest first. created_at
+      // is "YYYY-MM-DD HH:MM:SS", so plain string compare is chronological.
+      result = [...result].sort((a, b) =>
+        (b.created_at || '').localeCompare(a.created_at || '')
+      );
+    } else {
+      // Default: recency-weighted probabilistic order. Recently added places
+      // are more likely to appear near the top, but the mix changes on every
+      // visit (fresh feedSeed per page load) so the feed stays alive.
+      // Cards already shown from the first page stay on top (same order).
+      result = pinFirst(recencyWeightedOrder(result, feedSeed, feedNow), firstPageIds);
     }
 
     return result;
-  }, [allRestaurants, searchQuery, selectedCreator, locMode, locCity, locNeighborhood, locLat, locLng, settings.showOnlyIsrael, shuffleSeed]);
+  }, [allRestaurants, searchQuery, selectedCreator, locMode, locCity, locNeighborhood, locLat, locLng, settings.showOnlyIsrael, shuffleSeed, sortMode, feedSeed, feedNow, firstPageIds]);
 
   // Slice for progressive rendering
   const visibleRestaurants = useMemo(
@@ -246,9 +306,21 @@ export function HomePageNew() {
     activeTags.push({ key: 'creator', label: selectedCreator, clear: () => setSelectedCreator(null) });
   }
 
+  // Starts the first feed request while the JS is still downloading: React
+  // hoists this <link> into <head>, including in the prerendered HTML.
+  const feedPreload = (
+    <link
+      rel="preload"
+      as="fetch"
+      href={endpoints.restaurants.feed(FIRST_PAGE_PARAMS)}
+      crossOrigin="anonymous"
+    />
+  );
+
   if (isLoading) {
     return (
       <PageLayout showHeader showBottomNav>
+        {feedPreload}
         <PageLoadingSkeleton />
       </PageLayout>
     );
@@ -257,6 +329,7 @@ export function HomePageNew() {
   if (error) {
     return (
       <PageLayout showHeader showBottomNav>
+        {feedPreload}
         <div className="flex items-center justify-center min-h-[60vh]">
           <div className="text-center px-4">
             <p className="text-lg font-medium text-[var(--color-negative)]">{error}</p>
@@ -277,10 +350,13 @@ export function HomePageNew() {
       showHeader
       showBottomNav
       showSearch={false}
-      headerRightContent={<span className="count-pill" aria-label="מספר מסעדות">{allRestaurants.length}</span>}
+      headerRightContent={<span className="count-pill" aria-label="מספר מסעדות">{feedTotal ?? allRestaurants.length}</span>}
     >
       {/* Episode story circles: the top of the main screen, Instagram-style */}
       <EpisodeCircles restaurants={allRestaurants} />
+
+      {/* Floating entry to the chat; renders only when the server has chat turned on */}
+      <ChatEntryButton />
 
       {/* Hero */}
       <HomeHero />
@@ -325,7 +401,20 @@ export function HomePageNew() {
           onLoadMore={handleLoadMore}
           className="mt-2 pb-8"
           headerActions={
-            <div className="flex items-center shrink-0">
+            <div className="flex items-center shrink-0 gap-2">
+              <button
+                onClick={() => setSortMode((m) => (m === 'added' ? 'feed' : 'added'))}
+                aria-label={sortMode === 'added' ? 'בטל מיון לפי נוספו לאחרונה' : 'מיין לפי נוספו לאחרונה'}
+                aria-pressed={sortMode === 'added'}
+                className={`flex items-center justify-center h-9 gap-1.5 text-sm font-medium transition-colors ${
+                  sortMode === 'added'
+                    ? 'px-3 bg-[var(--color-accent)] text-[var(--color-on-accent)] rounded-full border-2 border-[var(--color-ink)]'
+                    : 'w-9 bg-[var(--color-surface-elevated)] text-[var(--color-ink)] border-2 border-[var(--color-ink)] rounded-full'
+                }`}
+              >
+                <CalendarClock className="w-4 h-4" />
+                {sortMode === 'added' && <span>נוסף לאחרונה</span>}
+              </button>
               <button
                 onClick={handleShuffle}
                 aria-label="ערבב"

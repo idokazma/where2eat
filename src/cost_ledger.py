@@ -31,7 +31,41 @@ PRICE_SOURCES=['https://ai.google.dev/gemini-api/docs/pricing','https://develope
 RATES={'places_search_new':.040,'places_details_new':.025,'places_photo':.007,
        'places_search_legacy':.032,'places_details_legacy':.025}
 MODELS={'gemini-2.5-flash':{'input':.30/1_000_000,'output':2.50/1_000_000}}
+# Claude list prices per token (USD), Anthropic first-party API, reviewed 2026-12-12.
+# cache_write is the 5-minute cache write (1.25x input). Used by the web chat;
+# a call served by a model missing here keeps its worst-case reservation.
+CLAUDE_PRICE_SOURCE='https://platform.claude.com/docs/en/about-claude/pricing'
+def _claude(inp,out,cache_read):
+    return {'input':inp/1_000_000,'output':out/1_000_000,'cache_read':cache_read/1_000_000,'cache_write':inp*1.25/1_000_000}
+CLAUDE_MODELS={
+    'claude-opus-5-5':_claude(4.00,20.00,0.20),
+    'claude-opus-5':_claude(5.00,25.00,0.50),
+    'claude-opus-4-8':_claude(5.00,25.00,0.50),
+    'claude-sonnet-5-5':_claude(2.00,10.00,0.10),
+    'claude-sonnet-5':_claude(2.00,10.00,0.20),
+    'claude-haiku-5-5':_claude(0.10,0.50,0.01),
+}
 run_id=contextvars.ContextVar('cost_run_id',default=None)
+
+def claude_cost(model,usage):
+    """USD for one Messages API response, priced per model that served it.
+
+    With server-side fallbacks, usage.iterations lists each model's tokens.
+    Returns None when any served model has no reviewed price."""
+    def g(o,k):
+        v=o.get(k) if isinstance(o,dict) else getattr(o,k,None)
+        return max(0,int(v or 0))
+    iterations=(usage.get('iterations') if isinstance(usage,dict) else getattr(usage,'iterations',None)) or []
+    parts=[(getattr(i,'model',None) or (i.get('model') if isinstance(i,dict) else None),i) for i in iterations
+           if (getattr(i,'type',None) or (i.get('type') if isinstance(i,dict) else None)) in ('message','fallback_message')]
+    if not parts:parts=[(model,usage)]
+    total=0.0
+    for m,u in parts:
+        price=CLAUDE_MODELS.get(m)
+        if price is None:return None
+        total+=(g(u,'input_tokens')*price['input']+g(u,'output_tokens')*price['output']
+                +g(u,'cache_read_input_tokens')*price['cache_read']+g(u,'cache_creation_input_tokens')*price['cache_write'])
+    return total
 PRICE_REVIEW_DAYS=90
 logger=logging.getLogger(__name__)
 
@@ -70,10 +104,11 @@ class CostLedger:
             raise
         finally:
             c.close()
-    def reserve(self,run,sku,amount,attempt=None,public=False):
+    def reserve(self,run,sku,amount,attempt=None,public=False,sub_budget=None):
+        """sub_budget=(sku_prefix, usd) also caps this month's spend on SKUs with that prefix."""
         if price_review_overdue():
             logger.warning('Cost ledger prices are older than %s days; review src/cost_ledger.py',PRICE_REVIEW_DAYS)
-        if sku not in RATES and sku not in MODELS:raise BudgetExceeded('Unpriced model/SKU; configure a reviewed price before calling provider')
+        if sku not in RATES and sku not in MODELS and sku not in CLAUDE_MODELS:raise BudgetExceeded('Unpriced model/SKU; configure a reviewed price before calling provider')
         if not math.isfinite(amount) or amount<0:raise ValueError('Negative reservation')
         attempt=attempt or str(uuid.uuid4())
         with self._db() as c:
@@ -85,6 +120,10 @@ class CostLedger:
             opening=o[0] if o else 0
             spent=c.execute('SELECT COALESCE(SUM(COALESCE(actual,reserved)),0) FROM calls WHERE month=?',(self.month,)).fetchone()[0]
             if opening+spent+amount>self.budget:raise BudgetExceeded('Estimated monthly budget would be exceeded')
+            if sub_budget:
+                prefix,cap=sub_budget
+                sub=c.execute("SELECT COALESCE(SUM(COALESCE(actual,reserved)),0) FROM calls WHERE month=? AND sku LIKE ? || '%'",(self.month,prefix)).fetchone()[0]
+                if sub+amount>float(cap):raise BudgetExceeded('Estimated monthly budget for this feature would be exceeded')
             c.execute('INSERT INTO calls VALUES(?,?,?,?,?,NULL,NULL,?,?)',(attempt,run or run_id.get() or 'unassigned',self.month,sku,amount,PRICE_DATE,datetime.now(timezone.utc).isoformat()))
         return attempt
     def record(self,run,sku,amount):
@@ -112,6 +151,19 @@ class CostLedger:
             if row['actual'] is not None:return
             rate=MODELS[row['sku']];cost=units['input']*rate['input']+units['output']*rate['output']
             c.execute('UPDATE calls SET actual=?,units=? WHERE id=?',(cost,json.dumps(units),attempt))
+    def settle_claude(self,attempt,model,usage):
+        """Replace the reservation with the priced usage; keep it when the price is unknown."""
+        cost=claude_cost(model,usage)
+        if cost is None:return
+        def g(k):
+            v=usage.get(k) if isinstance(usage,dict) else getattr(usage,k,None)
+            return int(v or 0)
+        units={'input':g('input_tokens'),'output':g('output_tokens'),'cache_read':g('cache_read_input_tokens'),'cache_write':g('cache_creation_input_tokens')}
+        with self._db() as c:
+            c.execute('UPDATE calls SET actual=?,units=? WHERE id=? AND actual IS NULL',(cost,json.dumps(units),attempt))
+    def month_spend(self,sku_prefix=''):
+        with self._db() as c:
+            return c.execute("SELECT COALESCE(SUM(COALESCE(actual,reserved)),0) FROM calls WHERE month=? AND sku LIKE ? || '%'",(self.month,sku_prefix)).fetchone()[0]
     def settle_places(self,attempt):
         with self._db() as c:c.execute('UPDATE calls SET actual=reserved,units=? WHERE id=? AND actual IS NULL',('{"requests":1}',attempt))
     def summary(self):

@@ -7,6 +7,7 @@ import { ClientLayout } from "@/components/client-layout";
 import { Analytics } from "@vercel/analytics/next";
 
 export const metadata: Metadata = {
+  metadataBase: new URL("https://www.where2eat.rest"),
   title: "Where2Eat - Discover Recommended Restaurants from Podcasts",
   description: "The advanced system that analyzes food podcasts and brings you the most recommended restaurants",
   manifest: "/manifest.json",
@@ -14,6 +15,27 @@ export const metadata: Metadata = {
     capable: true,
     statusBarStyle: "default",
     title: "Where2Eat",
+  },
+  openGraph: {
+    type: "website",
+    siteName: "Where2Eat",
+    title: "Where2Eat",
+    description: "מה שהפודיז אהבו ישר על המפה",
+    locale: "he_IL",
+    images: [
+      {
+        url: "/og-image.png",
+        width: 1200,
+        height: 630,
+        alt: "Where2Eat - מסעדות מומלצות מתוך פודקאסטים",
+      },
+    ],
+  },
+  twitter: {
+    card: "summary_large_image",
+    title: "Where2Eat",
+    description: "מה שהפודיז אהבו ישר על המפה",
+    images: ["/og-image.png"],
   },
 };
 

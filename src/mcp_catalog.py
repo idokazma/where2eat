@@ -11,6 +11,7 @@ saved a copy (so an assistant answer never causes a new paid Google request).
 """
 import hashlib
 import json
+import math
 import os
 import re
 import threading
@@ -64,11 +65,57 @@ CUISINE_ALIASES = {
 }
 CREATOR_ALIASES = {'medabrim mehabeten': 'מדברים מהבטן', 'medabrim': 'מדברים מהבטן'}
 
+# Area search ("near me"): default and allowed radius around a point, in km.
+DEFAULT_RADIUS_KM = 3.0
+MIN_RADIUS_KM = 0.2
+MAX_RADIUS_KM = 50.0
+
 _SENTENCE_END = re.compile(r'(?<=[.!?׃])\s+')
 
 
 def _norm(value: Optional[str]) -> str:
     return (value or '').strip().lower()
+
+
+def distance_km(lat1: float, lng1: float, lat2: float, lng2: float) -> float:
+    """Great-circle distance in km (haversine)."""
+    p1, p2 = math.radians(lat1), math.radians(lat2)
+    dp, dl = p2 - p1, math.radians(lng2 - lng1)
+    a = math.sin(dp / 2) ** 2 + math.cos(p1) * math.cos(p2) * math.sin(dl / 2) ** 2
+    return 6371.0 * 2 * math.asin(min(1.0, math.sqrt(a)))
+
+
+def _near(lat: Any, lng: Any, radius_km: Any):
+    """(lat, lng, radius) for an area search, or None when no point is given."""
+    if lat is None and lng is None:
+        return None
+    try:
+        lat, lng = float(lat), float(lng)
+    except (TypeError, ValueError):
+        raise ValueError('near_lat and near_lng must both be numbers')
+    if not (-90 <= lat <= 90 and -180 <= lng <= 180):
+        raise ValueError('near_lat/near_lng are out of range')
+    try:
+        radius = float(radius_km) if radius_km is not None else DEFAULT_RADIUS_KM
+    except (TypeError, ValueError):
+        radius = DEFAULT_RADIUS_KM
+    return (lat, lng, max(MIN_RADIUS_KM, min(radius, MAX_RADIUS_KM)))
+
+
+def _place_distance(r: Dict[str, Any], near) -> Optional[float]:
+    try:
+        lat, lng = float(r.get('latitude')), float(r.get('longitude'))
+    except (TypeError, ValueError):
+        return None
+    return distance_km(near[0], near[1], lat, lng)
+
+
+def _applied(filters: Dict[str, Any]) -> Dict[str, Any]:
+    out = {k: v for k, v in filters.items() if v and k != 'near'}
+    if filters.get('near'):
+        lat, lng, radius = filters['near']
+        out.update({'near_lat': lat, 'near_lng': lng, 'radius_km': radius})
+    return out
 
 
 def _alias(value: Optional[str], table: Dict[str, str]) -> str:
@@ -277,7 +324,15 @@ class Catalog:
             params['query_place_id'] = r['google_place_id']
         return 'https://www.google.com/maps/search/?' + urlencode(params)
 
-    def _card(self, r: Dict[str, Any], evidence: List[Dict[str, Any]]) -> Dict[str, Any]:
+    def _card(self, r: Dict[str, Any], evidence: List[Dict[str, Any]], near=None) -> Dict[str, Any]:
+        card = self._base_card(r, evidence)
+        if near:
+            d = _place_distance(r, near)
+            if d is not None:
+                card['distance_km'] = round(d, 2)
+        return card
+
+    def _base_card(self, r: Dict[str, Any], evidence: List[Dict[str, Any]]) -> Dict[str, Any]:
         return {
             'id': r['id'],
             'name': r.get('name_hebrew'),
@@ -317,11 +372,18 @@ class Catalog:
             raise ValueError(f'{name} must be a date in YYYY-MM-DD format')
         return value.strip()
 
-    def _matches(self, rid, r, ev, *, city, cuisine, dish, query, creator, published_after, tasted_only):
+    def _matches(self, rid, r, ev, *, city, cuisine, dish, query, creator, published_after, tasted_only,
+                 neighborhood=None, near=None):
         """Return the evidence that satisfies every filter, or None if the place fails one."""
         t = self._text(rid, r)
         if city and city not in t['city']:
             return None
+        if neighborhood and neighborhood not in _norm(r.get('neighborhood')):
+            return None
+        if near:
+            d = _place_distance(r, near)
+            if d is None or d > near[2]:
+                return None
         if cuisine and cuisine not in t['cuisine']:
             return None
         if dish and dish not in t['dish']:
@@ -348,8 +410,11 @@ class Catalog:
     def search_restaurants(self, city: Optional[str] = None, cuisine: Optional[str] = None,
                            dish: Optional[str] = None, query: Optional[str] = None,
                            creator: Optional[str] = None, published_after: Optional[str] = None,
-                           tasted_only: bool = False, limit: int = 3) -> Dict[str, Any]:
+                           tasted_only: bool = False, limit: int = 3, neighborhood: Optional[str] = None,
+                           near_lat: Optional[float] = None, near_lng: Optional[float] = None,
+                           radius_km: Optional[float] = None) -> Dict[str, Any]:
         limit = max(1, min(int(limit or 3), MAX_RESULTS))
+        near = _near(near_lat, near_lng, radius_km)
         filters = {
             'city': _alias(city, CITY_ALIASES) or None,
             'cuisine': _alias(cuisine, CUISINE_ALIASES) or None,
@@ -358,16 +423,22 @@ class Catalog:
             'creator': _alias(creator, CREATOR_ALIASES) or None,
             'published_after': self._date(published_after, 'published_after'),
             'tasted_only': bool(tasted_only),
+            'neighborhood': _norm(neighborhood) or None,
+            'near': near,
         }
         hits = self._hits(filters)
-        hits.sort(key=lambda h: (
-            any(e.get('experience') == 'tasted' for e in h[1]),
-            max((e.get('published_at') or '' for e in h[1]), default=''),
-            h[0].get('google_rating') or 0,
-        ), reverse=True)
-        results = [self._card(r, ev[:MAX_EVIDENCE_PER_RESULT]) for r, ev in hits[:limit]]
+        if near:
+            # "Near me": closest first.
+            hits.sort(key=lambda h: _place_distance(h[0], near))
+        else:
+            hits.sort(key=lambda h: (
+                any(e.get('experience') == 'tasted' for e in h[1]),
+                max((e.get('published_at') or '' for e in h[1]), default=''),
+                h[0].get('google_rating') or 0,
+            ), reverse=True)
+        results = [self._card(r, ev[:MAX_EVIDENCE_PER_RESULT], near) for r, ev in hits[:limit]]
         out = {'results': results, 'total_matches': len(hits), 'limit': limit,
-               'filters_applied': {k: v for k, v in filters.items() if v}, 'answer_guidance': ANSWER_GUIDANCE}
+               'filters_applied': _applied(filters), 'answer_guidance': ANSWER_GUIDANCE}
         if not results:
             out['no_coverage'] = self._no_coverage(filters)
         return out
@@ -375,9 +446,12 @@ class Catalog:
     def _no_coverage(self, filters: Dict[str, Any]) -> Dict[str, Any]:
         reasons = {'city': 'city_not_covered', 'cuisine': 'cuisine_not_covered', 'dish': 'dish_not_covered',
                    'query': 'no_name_or_text_match', 'creator': 'creator_not_covered',
-                   'published_after': 'nothing_published_in_range', 'tasted_only': 'no_tasted_visits'}
+                   'published_after': 'nothing_published_in_range', 'tasted_only': 'no_tasted_visits',
+                   'neighborhood': 'neighborhood_not_covered', 'near': 'nothing_near_this_point'}
         data = self._load()
         empty = {k: (False if k == 'tasted_only' else None) for k in filters}
+        empty.setdefault('neighborhood', None)
+        empty.setdefault('near', None)
         for key, reason in reasons.items():
             if not filters.get(key):
                 continue
@@ -398,17 +472,42 @@ class Catalog:
         return {'found': True, 'restaurant': self._card(r, data['evidence'][r['id']]),
                 'answer_guidance': ANSWER_GUIDANCE}
 
+    def known_area(self, city: Optional[str] = None, neighborhood: Optional[str] = None) -> Dict[str, str]:
+        """The stored names for a city/neighborhood that exist in the catalog; unknown text is dropped.
+
+        An unknown city drops the whole area (the request did not come from the site's pickers).
+        A neighborhood must be in the given city, or anywhere when no city is given.
+        """
+        rows = self._load()['restaurants'].values()
+        c, n = _norm(city), _norm(neighborhood)
+        out: Dict[str, str] = {}
+        if c:
+            match = next((r['city'].strip() for r in rows if _norm(r.get('city')) == c), None)
+            if match is None:
+                return {}
+            out['city'] = match
+        if n:
+            match = next((r['neighborhood'].strip() for r in rows
+                          if _norm(r.get('neighborhood')) == n and (not c or _norm(r.get('city')) == c)), None)
+            if match is not None:
+                out['neighborhood'] = match
+        return out
+
     def whats_new(self, days: int = 30, city: Optional[str] = None, creator: Optional[str] = None,
-                  limit: int = 10) -> Dict[str, Any]:
+                  limit: int = 10, neighborhood: Optional[str] = None, near_lat: Optional[float] = None,
+                  near_lng: Optional[float] = None, radius_km: Optional[float] = None) -> Dict[str, Any]:
         days = max(1, min(int(days or 30), 180))
+        near = _near(near_lat, near_lng, radius_km)
         limit = max(1, min(int(limit or 10), 20))
         since = (self.today() - timedelta(days=days)).isoformat()
         filters = {'city': _alias(city, CITY_ALIASES) or None, 'cuisine': None, 'dish': None, 'query': None,
-                   'creator': _alias(creator, CREATOR_ALIASES) or None, 'published_after': since, 'tasted_only': False}
+                   'creator': _alias(creator, CREATOR_ALIASES) or None, 'published_after': since, 'tasted_only': False,
+                   'neighborhood': _norm(neighborhood) or None, 'near': near}
         hits = self._hits(filters)
         hits.sort(key=lambda h: max(e.get('published_at') or '' for e in h[1]), reverse=True)
-        out = {'since': since, 'days': days, 'results': [self._card(r, ev[:MAX_EVIDENCE_PER_RESULT]) for r, ev in hits[:limit]],
-               'total_matches': len(hits), 'answer_guidance': ANSWER_GUIDANCE}
+        out = {'since': since, 'days': days,
+               'results': [self._card(r, ev[:MAX_EVIDENCE_PER_RESULT], near) for r, ev in hits[:limit]],
+               'total_matches': len(hits), 'filters_applied': _applied(filters), 'answer_guidance': ANSWER_GUIDANCE}
         if not hits:
             out['no_coverage'] = self._no_coverage(filters)
         return out

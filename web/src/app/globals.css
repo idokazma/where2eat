@@ -1428,6 +1428,11 @@
   overscroll-behavior-x: contain;
 }
 .episode-circles ul::-webkit-scrollbar { display: none; }
+@media (hover: hover) and (pointer: fine) {
+  .episode-circles ul { cursor: grab; }
+  .episode-circles ul.dragging { cursor: grabbing; user-select: none; }
+  .episode-circles ul.dragging a { cursor: grabbing; }
+}
 .episode-circle {
   display: flex;
   flex-direction: column;
