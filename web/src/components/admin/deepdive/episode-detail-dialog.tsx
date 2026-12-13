@@ -440,7 +440,7 @@ export function EpisodeDetailDialog({ videoId, onClose }: EpisodeDetailDialogPro
                                 </button>
                                 {r.id && (
                                   <a
-                                    href={`/dashboard/restaurants/${r.id}/edit`}
+                                    href={`/admin/dashboard/restaurants/${r.id}/edit`}
                                     target="_blank"
                                     rel="noopener noreferrer"
                                     className="p-1 rounded hover:bg-muted transition-colors text-muted-foreground"

@@ -339,15 +339,14 @@ async def list_restaurants_admin(
 
     # Admin sees ALL restaurants including hidden ones (no is_hidden filter)
 
-    # Apply filters
-    if search:
-        search_lower = search.lower()
+    if search and search.strip():
+        needle = search.strip().casefold()
         restaurants = [
             r for r in restaurants
-            if search_lower in r.get("name_hebrew", "").lower()
-            or search_lower in r.get("name_english", "").lower()
-            or search_lower in (r.get("location", {}) or {}).get("city", "").lower()
-            or search_lower in r.get("cuisine_type", "").lower()
+            if any(needle in (value or '').casefold() for value in (
+                r.get('name_hebrew'), r.get('name_english'), r.get('cuisine_type'),
+                *((r.get('location') or {}).get(field) for field in ('city', 'address', 'neighborhood')),
+            ))
         ]
 
     if filter_status:
@@ -403,13 +402,13 @@ async def get_restaurant_admin(
     restaurant_id: str,
     user: dict = Depends(get_current_user),
 ):
-    """Get restaurant by ID."""
-    file_path = RESTAURANTS_DIR / f"{restaurant_id}.json"
-    if not file_path.exists():
-        raise HTTPException(status_code=404, detail="Restaurant not found")
+    """Read the same SQLite record that the admin PATCH endpoint updates."""
+    from database import get_database
 
-    with open(file_path, "r", encoding="utf-8") as f:
-        return json.load(f)
+    restaurant = get_database().get_restaurant(restaurant_id)
+    if not restaurant or restaurant.get('id') != restaurant_id:
+        raise HTTPException(status_code=404, detail="Restaurant not found")
+    return restaurant
 
 
 @router.post(
