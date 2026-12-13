@@ -6,6 +6,7 @@ import Link from "next/link";
 import type { Restaurant } from "@/types/restaurant";
 import { buildEpisodeCircles, markEpisodeSeen, readSeenEpisodes, saveHomePosition, takeHomePosition } from "@/lib/stories";
 
+const DRAG_THRESHOLD_PX = 5;
 const subscribeNothing = () => () => {};
 const seenSnapshot = () => [...readSeenEpisodes(window.localStorage)].join("|");
 
@@ -23,6 +24,36 @@ export function EpisodeCircles({ restaurants }: { restaurants: Restaurant[] }) {
   const listRef = useRef<HTMLUListElement>(null);
   const posRef = useRef<{ y: number; x: number } | null | undefined>(undefined);
   const hasCircles = circles.length > 0;
+  // With a mouse, pressing and moving drags the row sideways (touch screens swipe natively).
+  // A drag ends without opening the circle it started on.
+  const draggedRef = useRef(false);
+  const startDrag = (e: React.MouseEvent) => {
+    const ul = listRef.current;
+    if (e.button !== 0 || !ul) return;
+    const startX = e.clientX;
+    const startLeft = ul.scrollLeft;
+    draggedRef.current = false;
+    const onMove = (ev: MouseEvent) => {
+      const dx = ev.clientX - startX;
+      if (!draggedRef.current && Math.abs(dx) < DRAG_THRESHOLD_PX) return;
+      if (!draggedRef.current) {
+        draggedRef.current = true;
+        ul.classList.add("dragging");
+      }
+      ev.preventDefault();
+      ul.scrollLeft = startLeft - dx;
+    };
+    const onUp = () => {
+      window.removeEventListener("mousemove", onMove);
+      window.removeEventListener("mouseup", onUp);
+      ul.classList.remove("dragging");
+      // The click that ends a drag comes right after mouseup; clear the flag after it, so a
+      // drag released outside the row does not swallow a later (keyboard) click.
+      if (draggedRef.current) window.setTimeout(() => { draggedRef.current = false; }, 0);
+    };
+    window.addEventListener("mousemove", onMove);
+    window.addEventListener("mouseup", onUp);
+  };
   // Coming back from a story: put the page and the row where they were.
   useEffect(() => {
     if (!hasCircles) return;
@@ -48,7 +79,17 @@ export function EpisodeCircles({ restaurants }: { restaurants: Restaurant[] }) {
   if (!circles.length) return null;
   return (
     <nav className="episode-circles" aria-label="סטוריז לפי פרק">
-      <ul ref={listRef}>
+      <ul
+        ref={listRef}
+        onMouseDown={startDrag}
+        onDragStart={(e) => e.preventDefault()}
+        onClickCapture={(e) => {
+          if (!draggedRef.current) return;
+          draggedRef.current = false;
+          e.preventDefault();
+          e.stopPropagation();
+        }}
+      >
         {circles.map((c) => {
           const isSeen = seen.has(c.videoId);
           const src = [c.image, ...c.alternates].find((u) => !failed.has(u));
