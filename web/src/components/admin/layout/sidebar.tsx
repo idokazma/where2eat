@@ -5,20 +5,13 @@ import { usePathname } from 'next/navigation';
 import {
   LayoutDashboard,
   UtensilsCrossed,
-  FileText,
   BarChart3,
-  Settings,
   ChevronLeft,
   ChevronRight,
-  FileSearch,
   ShieldCheck,
   X,
-  Activity,
-  Radio,
-  ListOrdered,
   Rss,
   GitBranch,
-  Microscope,
   Eye,
   Wrench,
 } from 'lucide-react';
@@ -54,7 +47,6 @@ const sections: NavSection[] = [
     items: [
       { name: 'פיד האתר', href: '/admin/dashboard/feed', icon: Eye },
       { name: 'מסעדות', href: '/admin/dashboard/restaurants', icon: UtensilsCrossed },
-      { name: 'Articles', href: '/admin/dashboard/articles', icon: FileText },
       { name: 'Maintenance', href: '/admin/dashboard/maintenance', icon: Wrench },
     ],
   },
@@ -62,10 +54,7 @@ const sections: NavSection[] = [
     label: 'Pipeline',
     items: [
       { name: 'Pipeline', href: '/admin/dashboard/pipeline', icon: GitBranch, badgeKey: 'processing' },
-      { name: 'Channels', href: '/admin/dashboard/channels', icon: Radio },
-      { name: 'Queue', href: '/admin/dashboard/queue', icon: ListOrdered },
       { name: 'Subscriptions', href: '/admin/dashboard/subscriptions', icon: Rss },
-      { name: 'Deep Dive', href: '/admin/dashboard/deepdive', icon: Microscope },
     ],
   },
   {
@@ -73,14 +62,6 @@ const sections: NavSection[] = [
     items: [
       { name: 'תנועת גולשים', href: '/admin/dashboard/analytics', icon: BarChart3 },
       { name: 'Verification', href: '/admin/dashboard/verification', icon: ShieldCheck },
-      { name: 'Audit Log', href: '/admin/dashboard/audit', icon: FileSearch },
-    ],
-  },
-  {
-    label: 'System',
-    items: [
-      { name: 'System', href: '/admin/dashboard/system', icon: Activity },
-      { name: 'Settings', href: '/admin/dashboard/settings', icon: Settings },
     ],
   },
 ];

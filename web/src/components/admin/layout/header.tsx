@@ -10,7 +10,7 @@ import {
   DropdownMenuSeparator,
   DropdownMenuTrigger,
 } from '@/components/admin/ui/dropdown-menu';
-import { User, LogOut, Settings, Menu } from 'lucide-react';
+import { User, LogOut, Menu } from 'lucide-react';
 
 interface HeaderProps {
   onMobileMenuToggle?: () => void;
@@ -68,11 +68,6 @@ export function Header({ onMobileMenuToggle }: HeaderProps) {
                   <p className="text-xs text-muted-foreground">{user?.email}</p>
                 </div>
               </DropdownMenuLabel>
-              <DropdownMenuSeparator />
-              <DropdownMenuItem>
-                <Settings className="mr-2 h-4 w-4" />
-                <span>Settings</span>
-              </DropdownMenuItem>
               <DropdownMenuSeparator />
               <DropdownMenuItem onClick={handleLogout} className="text-destructive">
                 <LogOut className="mr-2 h-4 w-4" />

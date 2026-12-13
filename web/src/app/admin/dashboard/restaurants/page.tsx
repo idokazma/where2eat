@@ -28,7 +28,7 @@ export default function RestaurantsPage() {
         <label className="min-w-52 flex-1 font-bold">חיפוש מסעדה
           <input className="mt-2 block w-full rounded-xl border border-[var(--color-border)] px-3 py-2 font-normal" value={input} onChange={(e) => setInput(e.target.value)} placeholder="שם, עיר, כתובת או סוג מטבח" />
         </label>
-        <button className="rounded-xl bg-[var(--color-accent)] px-5 py-2.5 font-bold text-white">חיפוש</button>
+        <button className="rounded-xl bg-[var(--color-accent)] px-5 py-2.5 font-bold text-[var(--color-on-accent)]">חיפוש</button>
         {search && <button type="button" className="px-3 py-2.5 underline" onClick={() => { setInput(''); updateSearch(''); }}>ניקוי</button>}
       </form>
       {results.isPending && <p role="status">טוען מסעדות…</p>}

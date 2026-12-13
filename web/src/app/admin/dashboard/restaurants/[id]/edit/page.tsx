@@ -80,13 +80,28 @@ function Editor({ id, restaurant }: { id: string; restaurant: Restaurant }) {
         </label>
       </fieldset>
       <div className="flex flex-wrap items-center gap-4">
-        {canEdit && <button disabled={!dirty || save.isPending} className="rounded-xl bg-[var(--color-accent)] px-5 py-2.5 font-bold text-white disabled:opacity-55">{save.isPending ? 'שומר…' : 'שמירת שינויים'}</button>}
+        {canEdit && <button disabled={!dirty || save.isPending} className="rounded-xl bg-[var(--color-accent)] px-5 py-2.5 font-bold text-[var(--color-on-accent)] disabled:opacity-55">{save.isPending ? 'שומר…' : 'שמירת שינויים'}</button>}
         {canEdit && dirty && <button type="button" disabled={save.isPending} className="underline" onClick={() => { setDraft(saved); setError(''); }}>ביטול שינויים</button>}
         {!canEdit && <p>לחשבון הזה יש הרשאת צפייה בלבד.</p>}
         {message && <p role="status" className="font-bold text-green-800">{message}</p>}
         {error && <p role="alert" className="font-bold text-red-800">{error}</p>}
       </div>
     </form>
+  );
+}
+
+function ImageInfo({ restaurant }: { restaurant: Restaurant }) {
+  const image = restaurant.image_url;
+  return (
+    <details className="rounded-2xl border border-[var(--color-border)] bg-white p-4">
+      <summary className="cursor-pointer font-bold">תמונה וקרדיט</summary>
+      <p className="mt-3 text-sm">זו התמונה שהוגדרה לכרטיס. הפיד עשוי לתת עדיפות לתמונה אחרת שכבר נשמרה באתר.</p>
+      {image?.startsWith('https://') ? (
+        <a href={image} target="_blank" rel="noopener noreferrer" className="mt-2 inline-block font-bold underline">פתיחת התמונה השמורה</a>
+      ) : <p className="mt-2">לא הוגדרה כתובת HTTPS לתמונה.</p>}
+      {restaurant.image_credit && <p className="mt-2 text-sm">קרדיט: {restaurant.image_credit}</p>}
+      <p className="mt-2 text-sm text-[var(--color-ink-muted)]">החלפת תמונה אינה זמינה במסך הזה.</p>
+    </details>
   );
 }
 
@@ -101,6 +116,7 @@ export default function EditRestaurantPage() {
         {result.data && !result.data.is_hidden && <Link href={`/restaurant/${encodeURIComponent(id)}`} target="_blank" rel="noopener noreferrer" className="text-sm underline">פתיחת הכרטיס באתר (בלשונית חדשה)</Link>}
       </header>
       {id === 'new' ? <p>המסך הזה מיועד לעריכת מסעדות קיימות.</p> : result.isError ? <p role="alert">לא הצלחנו לטעון את הכרטיס. <button className="underline" onClick={() => void result.refetch()}>ניסיון חוזר</button></p> : result.data ? <Editor key={id} id={id} restaurant={result.data} /> : <p role="status">טוען כרטיס…</p>}
+      {result.data && <ImageInfo restaurant={result.data} />}
     </section>
   );
 }

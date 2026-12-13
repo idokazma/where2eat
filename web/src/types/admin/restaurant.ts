@@ -68,6 +68,8 @@ export interface Restaurant {
   created_at?: string;
   updated_at?: string;
   instagram_url?: string | null;
+  image_url?: string | null;
+  image_credit?: string | null;
   is_hidden?: boolean;
 }
 
