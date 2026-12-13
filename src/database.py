@@ -2384,7 +2384,9 @@ class Database:
                 d['original_name_hebrew'] = d.get('original_name_hebrew') or d['name_hebrew']
                 d['name_hebrew'] = d.get('canonical_name_hebrew') or d['name_hebrew']
                 # Parse JSON fields
-                for field in ('host_quotes', 'dishes_mentioned', 'special_features'):
+                # special_features can be double-encoded on older rows (see _decode_json_list)
+                d['special_features'] = _decode_json_list(d.get('special_features'))
+                for field in ('host_quotes', 'dishes_mentioned'):
                     if d.get(field) and isinstance(d[field], str):
                         try:
                             d[field] = json.loads(d[field])

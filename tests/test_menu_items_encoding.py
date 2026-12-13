@@ -52,3 +52,15 @@ def test_update_restaurant_prejsoned_menu_items_returns_list(db):
 def test_create_restaurant_list_menu_items_returns_list(db):
     rid = db.create_restaurant(name_hebrew='בדיקה', menu_items=['כבד'])
     assert db.get_restaurant(rid)['menu_items'] == ['כבד']
+
+
+def test_episode_mentions_double_encoded_special_features_returns_list(db):
+    rid = db.create_restaurant(name_hebrew='בדיקה')
+    double = json.dumps(json.dumps(['מרפסת'], ensure_ascii=False))
+    with sqlite3.connect(db.db_path) as conn:
+        conn.execute('UPDATE restaurants SET special_features=? WHERE id=?', (double, rid))
+        conn.execute("INSERT INTO episodes (id, video_id, video_url, title) VALUES ('e1', 'vid1', 'u', 't')")
+        conn.execute("INSERT INTO episode_mentions (id, episode_id, video_id, restaurant_id, name_hebrew, verdict) "
+                     "VALUES ('m1', 'e1', 'vid1', ?, 'בדיקה', 'add_to_page')", (rid,))
+    [m] = db.get_episode_mentions('vid1')
+    assert m['special_features'] == ['מרפסת']
