@@ -71,6 +71,7 @@ export interface Restaurant {
   image_url?: string | null;
   image_credit?: string | null;
   is_hidden?: boolean;
+  is_closing?: boolean | number;
 }
 
 export interface RestaurantListResponse {

@@ -31,20 +31,25 @@ function Editor({ id, restaurant }: { id: string; restaurant: Restaurant }) {
   const client = useQueryClient();
   const [draft, setDraft] = useState(() => formValues(restaurant));
   const [saved, setSaved] = useState(() => formValues(restaurant));
+  const [closed, setClosed] = useState(() => !!restaurant.is_closing);
+  const [savedClosed, setSavedClosed] = useState(() => !!restaurant.is_closing);
   const [message, setMessage] = useState('');
   const [error, setError] = useState('');
   const changed = Object.fromEntries(Object.entries(draft).filter(([key, value]) => value.trim() !== saved[key as keyof typeof saved].trim()).map(([key, value]) => [key, value.trim()]));
-  const dirty = Object.keys(changed).length > 0;
+  const closedChanged = closed !== savedClosed;
+  const dirty = Object.keys(changed).length > 0 || closedChanged;
   const save = useMutation({
-    mutationFn: async (patch: Record<string, string>) => {
+    mutationFn: async (patch: Record<string, string | boolean>) => {
       const result = await restaurantsApi.patch(id, patch);
       if (!result.success) throw new Error('Save was not confirmed');
       return patch;
     },
     onSuccess: (patch) => {
-      const values = { ...saved, ...patch };
+      const { is_closing: savedClosing, ...text } = patch;
+      const values = { ...saved, ...(text as Record<string, string>) };
       setSaved(values);
       setDraft(values);
+      if (typeof savedClosing === 'boolean') { setSavedClosed(savedClosing); setClosed(savedClosing); }
       void client.invalidateQueries({ queryKey: ['admin-restaurant', id] });
       void client.invalidateQueries({ queryKey: ['restaurants'] });
       setMessage('השינויים נשמרו');
@@ -68,20 +73,25 @@ function Editor({ id, restaurant }: { id: string; restaurant: Restaurant }) {
           return;
         }
       }
-      setMessage(''); setError(''); save.mutate(changed);
+      setMessage(''); setError('');
+      save.mutate(closedChanged ? { ...changed, is_closing: closed } : changed);
     }} className="space-y-5">
       <fieldset disabled={!canEdit || save.isPending} className="grid gap-4 rounded-2xl border border-[var(--color-border)] bg-white p-5 sm:grid-cols-2">
         <legend className="rounded-full bg-[var(--color-accent-subtle)] px-3 py-1 text-sm font-bold">פרטי הכרטיס</legend>
         {fields.map(([key, label]) => <label key={key} className="font-bold">{label}
           <input value={draft[key]} onChange={(e) => set(key, e.target.value)} required={key === 'name_hebrew'} dir="auto" className={fieldClass} />
         </label>)}
+        <label className="flex items-center gap-2 font-bold sm:col-span-2">
+          <input type="checkbox" checked={closed} onChange={(e) => { setClosed(e.target.checked); setMessage(''); setError(''); }} className="size-5" />
+          נסגר לצמיתות (מוצג בכרטיס באתר)
+        </label>
         <label className="font-bold sm:col-span-2">תיאור הביקורת בכרטיס
           <textarea rows={4} value={draft.host_comments} onChange={(e) => set('host_comments', e.target.value)} className={fieldClass} />
         </label>
       </fieldset>
       <div className="flex flex-wrap items-center gap-4">
         {canEdit && <button disabled={!dirty || save.isPending} className="rounded-xl bg-[var(--color-accent)] px-5 py-2.5 font-bold text-[var(--color-on-accent)] disabled:opacity-55">{save.isPending ? 'שומר…' : 'שמירת שינויים'}</button>}
-        {canEdit && dirty && <button type="button" disabled={save.isPending} className="underline" onClick={() => { setDraft(saved); setError(''); }}>ביטול שינויים</button>}
+        {canEdit && dirty && <button type="button" disabled={save.isPending} className="underline" onClick={() => { setDraft(saved); setClosed(savedClosed); setError(''); }}>ביטול שינויים</button>}
         {!canEdit && <p>לחשבון הזה יש הרשאת צפייה בלבד.</p>}
         {message && <p role="status" className="font-bold text-green-800">{message}</p>}
         {error && <p role="alert" className="font-bold text-red-800">{error}</p>}

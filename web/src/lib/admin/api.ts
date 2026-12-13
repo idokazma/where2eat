@@ -208,7 +208,7 @@ export const restaurantsApi = {
     return apiFetch<Restaurant>(`/api/admin/restaurants/${id}`);
   },
 
-  async patch(id: string, data: Record<string, string>): Promise<{ success: boolean }> {
+  async patch(id: string, data: Record<string, string | boolean>): Promise<{ success: boolean }> {
     return apiFetch(`/api/admin/restaurants/${encodeURIComponent(id)}`, {
       method: 'PATCH',
       body: JSON.stringify(data),

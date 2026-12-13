@@ -52,3 +52,16 @@ def test_viewer_cannot_save(catalog):
     app.dependency_overrides[admin.get_current_user] = lambda: {'id': 'v', 'role': 'viewer'}
     assert client.get(target).status_code == 200
     assert client.patch(target, json={'host_comments': 'לא נשמר'}).status_code == 403
+
+
+def test_editor_can_mark_a_place_closed_and_reopen_it(catalog):
+    app, client, rid = catalog
+    app.dependency_overrides[admin.get_current_user] = lambda: {'id': 'a', 'role': 'editor'}
+    target = f'/api/admin/restaurants/{rid}'
+    assert not client.get(target).json().get('is_closing')
+    assert client.patch(target, json={'is_closing': True}).status_code == 200
+    assert client.get(target).json()['is_closing']
+    assert client.patch(target, json={'is_closing': False}).status_code == 200
+    closed = client.get(target).json()
+    assert not closed['is_closing']
+    assert closed['location']['address'] == 'הנמל 8'
