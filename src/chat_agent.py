@@ -21,7 +21,7 @@ from cost_ledger import CLAUDE_MODELS, BudgetExceeded
 
 logger = logging.getLogger(__name__)
 
-DEFAULT_MODEL = 'claude-opus-5-5'
+DEFAULT_MODEL = 'claude-haiku-5-5'  # cheap enough for an open chat; CHAT_MODEL overrides
 FALLBACK_BETA = 'server-side-fallback-2026-07-01'
 # Models that take server-side refusal fallbacks (Haiku 5.5 has none).
 FALLBACK_MODELS = {'claude-opus-5-5', 'claude-opus-5', 'claude-sonnet-5-5', 'claude-fable-5-2', 'claude-fable-5-1'}
