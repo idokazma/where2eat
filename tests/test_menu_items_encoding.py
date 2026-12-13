@@ -64,3 +64,14 @@ def test_episode_mentions_double_encoded_special_features_returns_list(db):
                      "VALUES ('m1', 'e1', 'vid1', ?, 'בדיקה', 'add_to_page')", (rid,))
     [m] = db.get_episode_mentions('vid1')
     assert m['special_features'] == ['מרפסת']
+
+
+def test_episode_mentions_carry_the_restaurant_closing_flag(db):
+    rid = db.create_restaurant(name_hebrew='נסגר')
+    with sqlite3.connect(db.db_path) as conn:
+        conn.execute('UPDATE restaurants SET is_closing=1 WHERE id=?', (rid,))
+        conn.execute("INSERT INTO episodes (id, video_id, video_url, title) VALUES ('e1', 'vid1', 'u', 't')")
+        conn.execute("INSERT INTO episode_mentions (id, episode_id, video_id, restaurant_id, name_hebrew, verdict) "
+                     "VALUES ('m1', 'e1', 'vid1', ?, 'נסגר', 'add_to_page')", (rid,))
+    [m] = db.get_episode_mentions('vid1')
+    assert m['is_closing'] == 1
