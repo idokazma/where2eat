@@ -40,6 +40,7 @@ export interface LoginResponse {
 
 export interface ApiError {
   error: string;
+  detail?: string;
   errors?: Array<{
     msg: string;
     param: string;
@@ -186,12 +187,14 @@ export const restaurantsApi = {
     page?: number;
     limit?: number;
     sort?: string;
+    search?: string;
     filter?: Record<string, string>;
   }): Promise<RestaurantListResponse> {
     const queryParams = new URLSearchParams();
     if (params?.page) queryParams.append('page', params.page.toString());
     if (params?.limit) queryParams.append('limit', params.limit.toString());
     if (params?.sort) queryParams.append('sort', params.sort);
+    if (params?.search?.trim()) queryParams.append('search', params.search.trim());
     if (params?.filter) {
       Object.entries(params.filter).forEach(([key, value]) => {
         queryParams.append(`filter[${key}]`, value);
@@ -203,6 +206,13 @@ export const restaurantsApi = {
 
   async get(id: string): Promise<Restaurant> {
     return apiFetch<Restaurant>(`/api/admin/restaurants/${id}`);
+  },
+
+  async patch(id: string, data: Record<string, string | boolean>): Promise<{ success: boolean }> {
+    return apiFetch(`/api/admin/restaurants/${encodeURIComponent(id)}`, {
+      method: 'PATCH',
+      body: JSON.stringify(data),
+    });
   },
 
   async create(data: Partial<Restaurant>): Promise<Restaurant> {

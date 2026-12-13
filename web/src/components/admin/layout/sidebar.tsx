@@ -5,20 +5,13 @@ import { usePathname } from 'next/navigation';
 import {
   LayoutDashboard,
   UtensilsCrossed,
-  FileText,
   BarChart3,
-  Settings,
   ChevronLeft,
   ChevronRight,
-  FileSearch,
   ShieldCheck,
   X,
-  Activity,
-  Radio,
-  ListOrdered,
   Rss,
   GitBranch,
-  Microscope,
   Eye,
   Wrench,
 } from 'lucide-react';
@@ -46,15 +39,14 @@ const sections: NavSection[] = [
   {
     label: '',
     items: [
-      { name: 'Dashboard', href: '/admin/dashboard', icon: LayoutDashboard },
+      { name: 'מרכז הניהול', href: '/admin/dashboard', icon: LayoutDashboard },
     ],
   },
   {
     label: 'Content',
     items: [
-      { name: 'Feed', href: '/admin/dashboard/feed', icon: Eye },
-      { name: 'Restaurants', href: '/admin/dashboard/restaurants', icon: UtensilsCrossed },
-      { name: 'Articles', href: '/admin/dashboard/articles', icon: FileText },
+      { name: 'פיד האתר', href: '/admin/dashboard/feed', icon: Eye },
+      { name: 'מסעדות', href: '/admin/dashboard/restaurants', icon: UtensilsCrossed },
       { name: 'Maintenance', href: '/admin/dashboard/maintenance', icon: Wrench },
     ],
   },
@@ -62,25 +54,14 @@ const sections: NavSection[] = [
     label: 'Pipeline',
     items: [
       { name: 'Pipeline', href: '/admin/dashboard/pipeline', icon: GitBranch, badgeKey: 'processing' },
-      { name: 'Channels', href: '/admin/dashboard/channels', icon: Radio },
-      { name: 'Queue', href: '/admin/dashboard/queue', icon: ListOrdered },
       { name: 'Subscriptions', href: '/admin/dashboard/subscriptions', icon: Rss },
-      { name: 'Deep Dive', href: '/admin/dashboard/deepdive', icon: Microscope },
     ],
   },
   {
     label: 'Insights',
     items: [
-      { name: 'Analytics', href: '/admin/dashboard/analytics', icon: BarChart3 },
+      { name: 'תנועת גולשים', href: '/admin/dashboard/analytics', icon: BarChart3 },
       { name: 'Verification', href: '/admin/dashboard/verification', icon: ShieldCheck },
-      { name: 'Audit Log', href: '/admin/dashboard/audit', icon: FileSearch },
-    ],
-  },
-  {
-    label: 'System',
-    items: [
-      { name: 'System', href: '/admin/dashboard/system', icon: Activity },
-      { name: 'Settings', href: '/admin/dashboard/settings', icon: Settings },
     ],
   },
 ];
@@ -183,7 +164,7 @@ export function Sidebar({ mobileOpen = false, onMobileClose }: SidebarProps = {}
             )}
             <div className="space-y-0.5">
               {section.items.map((item) => {
-                const isActive = pathname === item.href || pathname.startsWith(item.href + '/');
+                const isActive = pathname === item.href || (item.href !== '/admin/dashboard' && pathname.startsWith(item.href + '/'));
                 const Icon = item.icon;
 
                 return (
