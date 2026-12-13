@@ -2367,7 +2367,8 @@ class Database:
                        COALESCE(r.instagram_url, r_gp.instagram_url) as instagram_url,
                        COALESCE(r.contact_website, r_gp.contact_website) as website,
                        COALESCE(r.contact_phone, r_gp.contact_phone) as phone,
-                       COALESCE(r.special_features, r_gp.special_features) as special_features
+                       COALESCE(r.special_features, r_gp.special_features) as special_features,
+                       COALESCE(r.is_closing, r_gp.is_closing, 0) as is_closing
                 FROM episode_mentions em
                 LEFT JOIN restaurants r ON em.restaurant_id = r.id AND COALESCE(r.is_hidden,0)=0
                 LEFT JOIN restaurants r_gp ON r_gp.google_place_id = em.google_place_id AND COALESCE(r_gp.is_hidden,0)=0

@@ -1,6 +1,7 @@
 'use client';
 
 import { useEffect, useState } from 'react';
+import { isMentionClosed } from '@/lib/mention-status';
 import { useParams, useRouter } from 'next/navigation';
 import Image from 'next/image';
 import Link from 'next/link';
@@ -73,7 +74,7 @@ function ExpandableRestaurantItem({
             <span className="font-bold text-sm text-[var(--color-ink)] truncate">
               {mention.name_hebrew}
             </span>
-            {mention.status === 'נסגר' && (
+            {isMentionClosed(mention) && (
               <span className="shrink-0 text-xs font-semibold bg-red-100 text-red-600 px-1.5 py-0.5 rounded-full">
                 נסגר
               </span>
@@ -148,7 +149,8 @@ function mentionToRestaurant(mention: EpisodeMention, episode: EpisodeDetail['ep
     },
     cuisine_type: mention.cuisine_type || null,
     price_range: mention.price_range as Restaurant['price_range'],
-    status: null,
+    status: isMentionClosed(mention) ? 'closed' : null,
+    is_closing: isMentionClosed(mention),
     host_opinion: mention.host_opinion as Restaurant['host_opinion'],
     host_comments: mention.host_comments || null,
     engaging_quote: mention.host_quotes?.[0] || null,

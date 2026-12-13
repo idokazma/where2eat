@@ -205,6 +205,7 @@ export interface EpisodeMention {
   phone?: string;
   special_features?: string[];
   status?: string | null;
+  is_closing?: boolean | number | null;
   restaurant?: Restaurant;
 }
 
