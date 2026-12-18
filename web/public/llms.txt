@@ -32,16 +32,8 @@ Rate limit: 60 requests per minute per IP, 600 per minute in total.
 
 ## REST API
 
-Base: https://where2eat-production.up.railway.app (documented at /openapi.json, /docs).
-
-- GET /api/restaurants/feed?page=1&limit=30 - paginated feed, limit up to 500
-- GET /api/restaurants/{id}
-- GET /api/restaurants/search?location=&cuisine=&dish=&limit=
-- GET /api/episodes?limit=50 - episodes, max 200
-- GET /api/episodes/{video_id}
-
-The REST API requires an `Origin` header from the site's own domains, so assistants should use the
-MCP endpoint above unless they are calling from where2eat itself.
+The site's REST API serves the site itself and only answers requests from where2eat's own
+domains. Assistants and other clients should use the MCP endpoint above.
 
 ## Using the content
 
