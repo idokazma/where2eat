@@ -1,0 +1,51 @@
+# where2eat
+
+where2eat is an Israeli restaurant discovery site: https://www.where2eat.rest
+
+It answers "where should I eat" with what Israeli food creators actually said on camera, not with
+aggregated star ratings. Every place is tied to the episode it came from, the creator, the
+publication date, a short quote and a link to the exact moment in the video.
+
+- The site is in Hebrew. City names, cuisine names and dish names are stored in Hebrew
+  (e.g. תל אביב, חומוס, פיצה). English names of common cities and cuisines usually also match.
+- Coverage is Israeli places covered by the creators we follow, currently around 415 places and
+  184 episodes (December 2026). Creators include מדברים מהבטן, גיל הראל, נדב בורנשטיין, mako אוכל,
+  mako Eats and ynet אוכל.
+- Each place has: Hebrew and English name, city and address, cuisine, price range, the creator's
+  opinion, a quote, a photo, and a timestamped YouTube link to the moment it was discussed.
+
+## MCP (recommended for assistants)
+
+A read-only MCP server is served on the site's own domain:
+
+  https://www.where2eat.rest/mcp
+
+Streamable HTTP, stateless JSON, no authentication. Tools:
+
+- search_restaurants(city, cuisine, dish, query, creator, published_after, tasted_only, limit)
+- get_restaurant(restaurant_id) - every creator mention for one place, newest first
+- whats_new(days, city, creator, limit) - places creators published about recently
+- list_creators() - which creators are covered, how many places each, and the valid city and
+  cuisine values
+
+Rate limit: 60 requests per minute per IP, 600 per minute in total.
+
+## REST API
+
+Base: https://where2eat-production.up.railway.app (documented at /openapi.json, /docs).
+
+- GET /api/restaurants/feed?page=1&limit=30 - paginated feed, limit up to 500
+- GET /api/restaurants/{id}
+- GET /api/restaurants/search?location=&cuisine=&dish=&limit=
+- GET /api/episodes?limit=50 - episodes, max 200
+- GET /api/episodes/{video_id}
+
+The REST API requires an `Origin` header from the site's own domains, so assistants should use the
+MCP endpoint above unless they are calling from where2eat itself.
+
+## Using the content
+
+Credit the creator and the episode for every claim, and link the moment (the `moment_url` or
+`youtube_timestamped_url` field). Do not average opinions into a score: a place can be loved by one
+creator and criticised by another, and both belong in the answer. If there is no coverage for a
+request, say where2eat has none rather than substituting other places.
