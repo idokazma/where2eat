@@ -77,10 +77,16 @@ class Maintenance:
             after=self._read_same(c,before)
             return self._record(c,'merge',actor,before,after)
 
-    def _delete_preview(self,c,video_id):
-        ep=self._rows(c,'episodes','video_id=?',(video_id,))
+    def _delete_preview(self,c,video_id=None,episode_id=None):
+        # A video id is not unique in every deployment: the same video can have
+        # more than one episode row. Deleting by row id reaches the intended row.
+        if episode_id:
+            ep=self._rows(c,'episodes','id=?',(episode_id,))
+        else:
+            ep=self._rows(c,'episodes','video_id=?',(video_id,))
         if not ep:raise LookupError('Episode not found')
         eid=ep[0]['id']
+        video_id=ep[0]['video_id']
         rs=self._rows(c,'restaurants','episode_id=?',(eid,))
         # Include mentions outside this episode that must protect shared restaurants.
         ms=self._rows(c,'episode_mentions','episode_id=? OR restaurant_id IN (SELECT id FROM restaurants WHERE episode_id=?) OR google_place_id IN (SELECT google_place_id FROM restaurants WHERE episode_id=? AND google_place_id IS NOT NULL)',(eid,eid,eid))
@@ -101,9 +107,18 @@ class Maintenance:
     def preview_delete(self,video_id):
         with self.db.get_connection() as c:return self._delete_preview(c,video_id)
 
+    def preview_delete_by_id(self,episode_id):
+        with self.db.get_connection() as c:return self._delete_preview(c,episode_id=episode_id)
+
     def delete_episode(self,video_id,revision,actor):
+        return self._delete_episode(revision,actor,video_id=video_id)
+
+    def delete_episode_by_id(self,episode_id,revision,actor):
+        return self._delete_episode(revision,actor,episode_id=episode_id)
+
+    def _delete_episode(self,revision,actor,video_id=None,episode_id=None):
         with self.db.get_connection() as c:
-            c.execute('BEGIN IMMEDIATE');p=self._delete_preview(c,video_id);self._check(p,revision)
+            c.execute('BEGIN IMMEDIATE');p=self._delete_preview(c,video_id,episode_id);self._check(p,revision)
             before=p['rows'];eid=p['impact']['episode_id']
             for rid in p['impact']['restaurants_preserved']:
                 r=next(r for r in before['restaurants'] if r['id']==rid)

@@ -54,6 +54,16 @@ def delete_preview(video_id:str,user:dict=admin):
 def delete_episode(video_id:str,body:RevisionRequest,user:dict=admin):
     return invoke(service().delete_episode,video_id,body.revision,user['id'])
 
+# A video id can map to more than one episode row, so deleting a specific row
+# needs the row's own id. These two routes mirror the video-id pair above.
+@router.get('/episodes/by-id/{episode_id}/delete-preview')
+def delete_preview_by_id(episode_id:str,user:dict=admin):
+    return invoke(service().preview_delete_by_id,episode_id)
+
+@router.delete('/episodes/by-id/{episode_id}')
+def delete_episode_by_id(episode_id:str,body:RevisionRequest,user:dict=admin):
+    return invoke(service().delete_episode_by_id,episode_id,body.revision,user['id'])
+
 @router.post('/mentions/{mention_id}/preview')
 def repair_preview(mention_id:str,body:RepairRequest,user:dict=editor):
     return invoke(service().preview_repair,mention_id,body.changes)
