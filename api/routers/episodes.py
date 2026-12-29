@@ -264,6 +264,22 @@ async def reset_all_data(user: dict = Depends(require_role(["super_admin"]))):
     return {"status": "reset", "restaurants": r_count, "episodes": e_count, "mentions": m_count}
 
 
+def _same_episode_other_id(db, video_id: str, ep: Dict[str, Any]):
+    """An episode row with this episode's link, or its channel and title, under another id."""
+    url = (ep.get('video_url') or '').strip()
+    channel = (ep.get('channel_name') or '').strip()
+    title = (ep.get('title') or '').strip()
+    with db.get_connection() as conn:
+        row = conn.execute(
+            "SELECT id, video_id FROM episodes WHERE video_id != ? AND ("
+            " (? != '' AND TRIM(COALESCE(video_url, '')) = ?)"
+            " OR (? != '' AND ? != '' AND TRIM(COALESCE(channel_name, '')) = ? AND TRIM(COALESCE(title, '')) = ?)"
+            ") ORDER BY created_at, id LIMIT 1",
+            (video_id, url, url, channel, title, channel, title),
+        ).fetchone()
+    return dict(row) if row else None
+
+
 @router.post(
     "/seed",
     summary="Seed an episode extraction",
@@ -289,7 +305,11 @@ async def seed_extraction(extraction: Dict[str, Any] = Body(...), user: dict = D
         extraction.setdefault('transcript_segments', [])
 
     # Fail before create_episode or the destructive replacement of old mentions.
-    from publication_quality import publication_issues
+    from publication_quality import publication_issues, seed_input_issues
+    input_blockers = seed_input_issues(ep, extraction.get('restaurants', []))
+    if input_blockers:
+        raise HTTPException(status_code=422, detail={'message': 'Seed input is incomplete', 'blockers': input_blockers})
+
     blockers = publication_issues(
         extraction.get('restaurants', []), extraction.get('transcript_segments', []),
         video_id, _get_data_directory() / 'venue_images',
@@ -297,6 +317,15 @@ async def seed_extraction(extraction: Dict[str, Any] = Body(...), user: dict = D
     )
     if blockers:
         raise HTTPException(status_code=422, detail={'message': 'Publication review required', 'blockers': blockers})
+
+    # The same episode under a second id (a mistyped podcast id, say) would publish it
+    # twice and split its restaurants. Refuse it and name the episode that exists.
+    duplicate = _same_episode_other_id(db, video_id, ep)
+    if duplicate:
+        raise HTTPException(status_code=409, detail={
+            'message': 'This episode is already published under another video id; seed that id instead',
+            'existing_video_id': duplicate['video_id'], 'existing_episode_id': duplicate['id'],
+        })
 
     from publication_quality import save_review_draft
     try:

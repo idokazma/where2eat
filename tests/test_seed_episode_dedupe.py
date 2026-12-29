@@ -94,3 +94,72 @@ def test_reseeding_does_not_add_a_row_beside_an_existing_duplicate(legacy_seed_c
         rows = conn.execute('SELECT id FROM episodes WHERE video_id = ? ORDER BY created_at, id',
                             ('vid1',)).fetchall()
     assert len(rows) == 2, 're-seeding must not add a third row'
+
+
+# --- The episode 184 case: the same podcast episode seeded under two different ids ---
+
+PODCAST_URL = 'https://podfollow.com/mdbrym-mhbtn/episode/2c194f4b/view'
+
+
+def podcast(video_id, **episode):
+    body = payload('מטבע לשון | מדברים מהבטן, פרק 184')
+    body['episode'] = {**body['episode'], 'video_id': video_id, 'video_url': PODCAST_URL, **episode}
+    return body
+
+
+def episode_count(db):
+    with db.get_connection() as conn:
+        return conn.execute('SELECT COUNT(*) FROM episodes').fetchone()[0]
+
+
+def test_same_episode_link_under_another_id_is_refused(seed_client):
+    client, db = seed_client
+    assert client.post('/api/episodes/seed', json=podcast('podcast-c90e60f2-cefe-11f1')).status_code == 200
+    again = client.post('/api/episodes/seed', json=podcast('podcast-c90e60f2-fece-11f1', title='כותרת אחרת'))
+    assert again.status_code == 409, again.text
+    assert 'podcast-c90e60f2-cefe-11f1' in again.text
+    assert episode_count(db) == 1
+
+
+def test_same_channel_and_title_under_another_id_is_refused(seed_client):
+    client, db = seed_client
+    assert client.post('/api/episodes/seed', json=podcast('podcast-a')).status_code == 200
+    again = client.post('/api/episodes/seed', json=podcast('podcast-b', video_url='https://podfollow.com/other/view'))
+    assert again.status_code == 409, again.text
+    assert episode_count(db) == 1
+
+
+def test_reseeding_the_same_id_is_still_allowed(seed_client):
+    client, db = seed_client
+    assert client.post('/api/episodes/seed', json=podcast('podcast-a')).status_code == 200
+    assert client.post('/api/episodes/seed', json=podcast('podcast-a')).status_code == 200
+    assert episode_count(db) == 1
+
+
+@pytest.mark.parametrize('change, blocker', [
+    ({'episode': {'video_url': None}}, 'episode_video_url_required'),
+    ({'episode': {'published_at': None}}, 'episode_published_at_required'),
+    ({'restaurant': {'verdict': 'approved'}}, 'verdict_invalid'),
+    ({'restaurant': {'verdict': None}}, 'verdict_invalid'),
+    ({'restaurant': {'sub_tag': 'tasted'}}, 'mention_level_invalid'),
+])
+def test_seed_that_would_publish_broken_records_is_refused_before_any_write(seed_client, change, blocker):
+    client, db = seed_client
+    body = podcast('podcast-a')
+    body['episode'].update(change.get('episode', {}))
+    body['restaurants'][0].update(change.get('restaurant', {}))
+    res = client.post('/api/episodes/seed', json=body)
+    assert res.status_code == 422, res.text
+    assert blocker in res.text
+    assert episode_count(db) == 0
+    with db.get_connection() as conn:
+        assert conn.execute('SELECT COUNT(*) FROM restaurants').fetchone()[0] == 0
+
+
+def test_a_youtube_video_may_leave_out_the_link(seed_client):
+    client, db = seed_client
+    body = payload('פרק')
+    body['episode']['video_id'] = 'dQw4w9WgXcQ'
+    assert client.post('/api/episodes/seed', json=body).status_code == 200
+    with db.get_connection() as conn:
+        assert conn.execute('SELECT video_url FROM episodes').fetchone()[0] == 'https://www.youtube.com/watch?v=dQw4w9WgXcQ'

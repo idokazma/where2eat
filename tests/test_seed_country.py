@@ -23,7 +23,7 @@ def seed(tmp_path):
     client = TestClient(app)
 
     def run(restaurant):
-        body = {'episode': {'video_id': 'vid1', 'title': 't', 'channel_name': 'c'},
+        body = {'episode': {'video_id': 'vid1', 'title': 't', 'channel_name': 'c', 'published_at': '2026-12-01'},
                 'restaurants': [dict(restaurant, name_hebrew='מקום', verdict='add_to_page')]}
         with patch('routers.episodes._get_sqlite_db', return_value=db), \
                 patch('publication_quality.publication_issues', return_value=[]), \

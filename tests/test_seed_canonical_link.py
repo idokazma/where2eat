@@ -72,6 +72,7 @@ def seed_payload(restaurants):
         'episode': {
             'video_id': 'shorts1',
             'video_url': 'https://www.youtube.com/shorts/shorts1',
+            'published_at': '2026-12-01',
             'title': 'Short',
             'channel_name': 'קרניבורים אורגינל',
         },

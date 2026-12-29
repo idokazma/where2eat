@@ -122,7 +122,7 @@ def test_seed_gate_runs_before_any_db_write(monkeypatch):
     app = FastAPI(); app.include_router(episodes.router)
     app.dependency_overrides[get_current_user] = lambda: {'id': 'admin', 'role': 'admin'}
     response = TestClient(app).post('/api/episodes/seed', json={
-        'episode': {'video_id': 'episode175'}, 'restaurants': [{'name_hebrew': 'Ambiguous name', 'verdict': 'add_to_page'}]})
+        'episode': {'video_id': 'episode175', 'published_at': '2026-12-01'}, 'restaurants': [{'name_hebrew': 'Ambiguous name', 'verdict': 'add_to_page'}]})
     assert response.status_code == 422
     assert response.json()['detail']['message'] == 'Publication review required'
     assert db.mock_calls == []
@@ -221,7 +221,7 @@ def test_reviewed_seed_saves_evidence_and_discussion(monkeypatch, tmp_path, good
     app = FastAPI(); app.include_router(episodes.router)
     app.dependency_overrides[get_current_user] = lambda: {'id': 'reviewing-admin', 'role': 'admin'}
     response = TestClient(app).post('/api/episodes/seed', json={
-        'episode': {'video_id': 'episode175'}, 'restaurants': [good], 'transcript_segments': segments})
+        'episode': {'video_id': 'episode175', 'published_at': '2026-12-01'}, 'restaurants': [good], 'transcript_segments': segments})
     assert response.status_code == 200, response.text
     with db.get_connection() as connection:
         assert connection.execute('SELECT timestamp_seconds FROM episode_mentions').fetchone()[0] == 2958
