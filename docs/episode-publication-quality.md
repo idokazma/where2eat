@@ -8,6 +8,11 @@ The same offline validator runs in both `POST /api/episodes/seed` and `BackendSe
 
 Legacy extraction JSON without review evidence now returns 422 at seed. Automatic processing without evidence returns `needs_review: true` without saving an episode or restaurant. Its extraction, timed segments and blockers are saved under `DATABASE_DIR/publication_reviews/{video_id}-{content_hash}.json` so the paid analysis need not be rerun. The queue treats this as a permanent review hold (`skipped` with the review-required reason), not a transient error to retry. A reviewer corrects the saved draft and submits it through seed. This is an intentional compatibility change, not an unattended ingestion rollout.
 
+Seed also refuses input that would publish records the site cannot show correctly, before any write:
+
+- 422 `Seed input is incomplete` when a restaurant's `verdict` is not `add_to_page`, `reference_only` or `rejected` (any other value saves a mention no page lists), when `sub_tag`/`mention_level` is not `נטעם`, `הוזכר` or empty, when `episode.published_at` is missing (every card would show the upload time), or when a `podcast-`/`article-` id has no `episode.video_url` (no link can be built from it).
+- 409 when another episode row already has this episode's `video_url`, or its channel and title, under a different `video_id`. The response names `existing_video_id`: seed that id. This is the episode 184 case (December 2026), where one podcast episode was published under two ids that differed by a mistyped group.
+
 ## Review procedure
 
 1. Read the full original timed transcript. Preserve the spelling heard there. Verify the venue using its city/branch/address/chef context and a venue or other authoritative identity source. A similar name, transliteration or search-result title alone is insufficient. Resolve conflicts before enrichment, including every place ID, website, phone and coordinates. Keep unresolved identities out of the feed rather than substituting a familiar name.

@@ -264,6 +264,22 @@ async def reset_all_data(user: dict = Depends(require_role(["super_admin"]))):
     return {"status": "reset", "restaurants": r_count, "episodes": e_count, "mentions": m_count}
 
 
+def _same_episode_other_id(db, video_id: str, ep: Dict[str, Any]):
+    """An episode row with this episode's link, or its channel and title, under another id."""
+    url = (ep.get('video_url') or '').strip()
+    channel = (ep.get('channel_name') or '').strip()
+    title = (ep.get('title') or '').strip()
+    with db.get_connection() as conn:
+        row = conn.execute(
+            "SELECT id, video_id FROM episodes WHERE video_id != ? AND ("
+            " (? != '' AND TRIM(COALESCE(video_url, '')) = ?)"
+            " OR (? != '' AND ? != '' AND TRIM(COALESCE(channel_name, '')) = ? AND TRIM(COALESCE(title, '')) = ?)"
+            ") ORDER BY created_at, id LIMIT 1",
+            (video_id, url, url, channel, title, channel, title),
+        ).fetchone()
+    return dict(row) if row else None
+
+
 @router.post(
     "/seed",
     summary="Seed an episode extraction",
@@ -289,7 +305,11 @@ async def seed_extraction(extraction: Dict[str, Any] = Body(...), user: dict = D
         extraction.setdefault('transcript_segments', [])
 
     # Fail before create_episode or the destructive replacement of old mentions.
-    from publication_quality import publication_issues
+    from publication_quality import publication_issues, seed_input_issues
+    input_blockers = seed_input_issues(ep, extraction.get('restaurants', []))
+    if input_blockers:
+        raise HTTPException(status_code=422, detail={'message': 'Seed input is incomplete', 'blockers': input_blockers})
+
     blockers = publication_issues(
         extraction.get('restaurants', []), extraction.get('transcript_segments', []),
         video_id, _get_data_directory() / 'venue_images',
@@ -297,6 +317,15 @@ async def seed_extraction(extraction: Dict[str, Any] = Body(...), user: dict = D
     )
     if blockers:
         raise HTTPException(status_code=422, detail={'message': 'Publication review required', 'blockers': blockers})
+
+    # The same episode under a second id (a mistyped podcast id, say) would publish it
+    # twice and split its restaurants. Refuse it and name the episode that exists.
+    duplicate = _same_episode_other_id(db, video_id, ep)
+    if duplicate:
+        raise HTTPException(status_code=409, detail={
+            'message': 'This episode is already published under another video id; seed that id instead',
+            'existing_video_id': duplicate['video_id'], 'existing_episode_id': duplicate['id'],
+        })
 
     from publication_quality import save_review_draft
     try:
@@ -306,30 +335,72 @@ async def seed_extraction(extraction: Dict[str, Any] = Body(...), user: dict = D
     except (OSError, ValueError) as exc:
         raise HTTPException(status_code=503, detail='Cannot preserve publication review') from exc
 
-    episode_id = ep.get('episode_id') or str(uuid.uuid4())
+    # One episode row per video id. create_episode relies on a unique index on
+    # video_id, and a deployment without that index would add a second row for a
+    # video that is seeded twice, splitting its mentions across both rows. Look the
+    # episode up first and update that row in place, so re-seeding stays idempotent
+    # and the id we hand back is always the id that exists in the database.
+    existing_episode_id = None
+    with db.get_connection() as conn:
+        row = conn.execute(
+            "SELECT id FROM episodes WHERE video_id = ? ORDER BY created_at, id LIMIT 1",
+            (video_id,),
+        ).fetchone()
+        if row:
+            existing_episode_id = row['id']
 
-    # Create episode — use the RETURNED id (create_episode handles ON CONFLICT and
-    # returns the existing id when video_id already exists, so we must not ignore it)
-    try:
-        episode_id = db.create_episode(
-            video_id=video_id,
-            video_url=ep.get('video_url', f'https://www.youtube.com/watch?v={video_id}'),
-            title=ep.get('title', ''),
-            channel_name=ep.get('channel_name', ''),
-            published_at=ep.get('published_at'),
-            episode_summary=ep.get('summary', ''),
-            id=episode_id,
-        )
-    except Exception:
-        # Fallback: look up existing episode if create raised unexpectedly
+    if existing_episode_id:
+        episode_id = existing_episode_id
         with db.get_connection() as conn:
-            cursor = conn.cursor()
-            cursor.execute("SELECT id FROM episodes WHERE video_id = ?", (video_id,))
-            row = cursor.fetchone()
-            if row:
-                episode_id = row['id']
-            else:
-                raise HTTPException(status_code=500, detail="Could not create or find episode")
+            conn.execute(
+                '''UPDATE episodes SET
+                       video_url = COALESCE(NULLIF(?, ''), video_url),
+                       title = COALESCE(NULLIF(?, ''), title),
+                       channel_name = COALESCE(NULLIF(?, ''), channel_name),
+                       published_at = COALESCE(?, published_at),
+                       episode_summary = COALESCE(NULLIF(?, ''), episode_summary),
+                       updated_at = CURRENT_TIMESTAMP
+                   WHERE id = ?''',
+                (ep.get('video_url'), ep.get('title'), ep.get('channel_name'),
+                 ep.get('published_at'), ep.get('summary'), episode_id),
+            )
+            conn.commit()
+    else:
+        episode_id = ep.get('episode_id') or str(uuid.uuid4())
+        try:
+            episode_id = db.create_episode(
+                video_id=video_id,
+                video_url=ep.get('video_url', f'https://www.youtube.com/watch?v={video_id}'),
+                title=ep.get('title', ''),
+                channel_name=ep.get('channel_name', ''),
+                published_at=ep.get('published_at'),
+                episode_summary=ep.get('summary', ''),
+                id=episode_id,
+            )
+        except Exception:
+            # Fallback: look up existing episode if create raised unexpectedly
+            with db.get_connection() as conn:
+                cursor = conn.cursor()
+                cursor.execute("SELECT id FROM episodes WHERE video_id = ?", (video_id,))
+                row = cursor.fetchone()
+                if row:
+                    episode_id = row['id']
+                else:
+                    # An episodes table without UNIQUE(video_id) cannot satisfy
+                    # ON CONFLICT; insert plainly so the episode still lands.
+                    try:
+                        conn.execute(
+                            '''INSERT INTO episodes (id, video_id, video_url, title, channel_name,
+                                                     published_at, episode_summary)
+                               VALUES (?, ?, ?, ?, ?, ?, ?)''',
+                            (episode_id, video_id,
+                             ep.get('video_url', f'https://www.youtube.com/watch?v={video_id}'),
+                             ep.get('title', ''), ep.get('channel_name', ''),
+                             ep.get('published_at'), ep.get('summary', '')),
+                        )
+                        conn.commit()
+                    except Exception:
+                        raise HTTPException(status_code=500, detail="Could not create or find episode")
 
     # Clear existing mentions for this episode before inserting fresh ones
     # This ensures re-seeding is idempotent and removes any old duplicate records

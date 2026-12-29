@@ -176,3 +176,37 @@ def save_review_draft(video_id, restaurants, segments, report, data_root):
         if os.path.exists(temporary):
             os.unlink(temporary)
     return str(path)
+
+
+SEED_VERDICTS = ('add_to_page', 'reference_only', 'rejected')
+SEED_MENTION_LEVELS = (None, '', 'נטעם', 'הוזכר')
+# Ids of sources that are not YouTube videos: a link cannot be built from them.
+NON_YOUTUBE_PREFIXES = ('podcast-', 'article-')
+
+
+def seed_input_issues(episode, restaurants):
+    """Blockers for a seed that would publish records the site cannot show correctly.
+
+    A verdict outside the three the site knows saves a mention no page lists. A podcast
+    or article id has no YouTube link to fall back on, and a missing date makes every
+    restaurant look published today. All of it is checked before any write.
+    """
+    issues = []
+    episode = episode if isinstance(episode, dict) else {}
+    video_id = str(episode.get('video_id') or '')
+    if not episode.get('video_url') and video_id.startswith(NON_YOUTUBE_PREFIXES):
+        issues.append({'issues': ['episode_video_url_required']})
+    if not episode.get('published_at'):
+        issues.append({'issues': ['episode_published_at_required']})
+    for index, row in enumerate(restaurants if isinstance(restaurants, list) else []):
+        if not isinstance(row, dict):
+            continue
+        errors = []
+        if row.get('verdict') not in SEED_VERDICTS:
+            errors.append('verdict_invalid')
+        level = row.get('sub_tag') if row.get('sub_tag') is not None else row.get('mention_level')
+        if level not in SEED_MENTION_LEVELS:
+            errors.append('mention_level_invalid')
+        if errors:
+            issues.append({'index': index, 'name_hebrew': row.get('name_hebrew'), 'issues': errors})
+    return issues
