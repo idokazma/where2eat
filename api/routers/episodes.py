@@ -173,6 +173,20 @@ async def get_episode_detail(video_id: str):
         if len(matches) == 1:
             episode_data = matches[0]
 
+    # An episode repointed at its real upload keeps answering on the id it was
+    # first published under, so a link already shared keeps working.
+    if not episode_data:
+        try:
+            with db.get_connection() as conn:
+                alias = conn.execute(
+                    "SELECT episode_id FROM episode_video_aliases WHERE old_video_id = ?",
+                    (video_id,),
+                ).fetchone()
+        except Exception:
+            alias = None
+        if alias:
+            episode_data = next((ep for ep in episodes if ep['id'] == alias['episode_id']), None)
+
     if not episode_data:
         raise HTTPException(status_code=404, detail=f"Episode {video_id} not found")
 

@@ -31,6 +31,11 @@ class EpisodeSummaryRequest(BaseModel):
     summary: str=Field(min_length=1,max_length=4000)
     revision: str=''
 
+class EpisodeVideoIdRequest(BaseModel):
+    video_id: str=Field(min_length=1,max_length=128)
+    video_url: str=''
+    revision: str=''
+
 def service():return Maintenance(get_database())
 def invoke(fn,*args):
     try:return fn(*args)
@@ -87,6 +92,16 @@ def episode_summary_preview(video_id:str,body:EpisodeSummaryRequest,user:dict=ed
 @router.patch('/episodes/{video_id}/summary')
 def episode_summary(video_id:str,body:EpisodeSummaryRequest,user:dict=editor):
     return invoke(service().set_episode_summary,video_id,body.summary,body.revision,user['id'])
+
+# Repointing a podcast episode at its real upload. Keyed by row id because the
+# generated id the row was seeded under is exactly what is being replaced.
+@router.post('/episodes/by-id/{episode_id}/video-id/preview')
+def video_id_preview(episode_id:str,body:EpisodeVideoIdRequest,user:dict=admin):
+    return invoke(service().preview_video_id,episode_id,body.video_id,body.video_url)
+
+@router.patch('/episodes/by-id/{episode_id}/video-id')
+def set_video_id(episode_id:str,body:EpisodeVideoIdRequest,user:dict=admin):
+    return invoke(service().set_video_id,episode_id,body.video_id,body.video_url,body.revision,user['id'])
 
 @router.get('/operations')
 def operations(user:dict=admin):

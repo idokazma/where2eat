@@ -21,6 +21,11 @@ class Maintenance:
                 id TEXT PRIMARY KEY, kind TEXT NOT NULL, actor TEXT NOT NULL,
                 created_at TEXT NOT NULL, before_json TEXT NOT NULL,
                 after_json TEXT NOT NULL, undone_at TEXT, undone_by TEXT)''')
+            # A repointed episode keeps serving the id it was published under, so a
+            # link already shared with the old id still reaches the episode.
+            c.execute('''CREATE TABLE IF NOT EXISTS episode_video_aliases (
+                old_video_id TEXT PRIMARY KEY, episode_id TEXT NOT NULL,
+                created_at TEXT NOT NULL)''')
             cols={r['name'] for r in c.execute('PRAGMA table_info(episode_mentions)')}
             if 'original_name_hebrew' not in cols:
                 try:c.execute('ALTER TABLE episode_mentions ADD COLUMN original_name_hebrew TEXT')
@@ -230,6 +235,51 @@ class Maintenance:
             c.execute('UPDATE episodes SET episode_summary=? WHERE id=?',(p['summary'],p['impact']['episode_id']))
             return self._record(c,'set_episode_summary',actor,before,self._read_same(c,before))
 
+    def _video_id_preview(self,c,episode_id,video_id,video_url=None):
+        new_id=(video_id or '').strip()
+        if not new_id or len(new_id)>128 or any(ch.isspace() for ch in new_id):
+            raise ValueError('Video id must be 1-128 characters without spaces')
+        if new_id.startswith('podcast-') or new_id.startswith('article-'):
+            raise ValueError('Replacement id must be the real source video id, not a generated one')
+        eps=self._rows(c,'episodes','id=?',(episode_id,))
+        if not eps:raise LookupError('Episode not found')
+        old_id=eps[0]['video_id']
+        if new_id==old_id:raise ValueError('Episode already uses this video id')
+        if c.execute('SELECT 1 FROM episodes WHERE video_id=? AND id!=?',(new_id,episode_id)).fetchone():
+            raise Conflict('Another episode row already uses this video id')
+        url=(video_url or '').strip() or f'https://www.youtube.com/watch?v={new_id}'
+        if not url.startswith('https://'):raise ValueError('Video URL must be https')
+        eid=eps[0]['id']
+        mentions=self._rows(c,'episode_mentions','episode_id=? OR video_id=?',(eid,old_id))
+        rests=self._rows(c,'restaurants','episode_id=? OR (episode_id IS NULL AND video_id=?)',(eid,old_id))
+        state={'episodes':eps,'episode_mentions':mentions,'restaurants':rests}
+        return {'rows':state,'revision':self._revision({'state':state,'video_id':new_id,'video_url':url}),
+                'video_id':new_id,'video_url':url,
+                'impact':{'episode_id':eid,'old_video_id':old_id,'mentions_repointed':len(mentions),
+                          'restaurants_repointed':len(rests)}}
+
+    def preview_video_id(self,episode_id,video_id,video_url=None):
+        with self.db.get_connection() as c:return self._video_id_preview(c,episode_id,video_id,video_url)
+
+    def set_video_id(self,episode_id,video_id,video_url,revision,actor):
+        """Repoint one episode row, its mentions and its cards to another source video id.
+
+        A podcast episode seeded under a generated `podcast-<guid>` id gets a dead
+        watch button and a blank tile until it is repointed at the real upload. This
+        moves the row instead of seeding a parallel one, so the episode keeps its id,
+        its mentions and its restaurants. Undoable.
+        """
+        with self.db.get_connection() as c:
+            c.execute('BEGIN IMMEDIATE');p=self._video_id_preview(c,episode_id,video_id,video_url);self._check(p,revision);before=p['rows']
+            eid=p['impact']['episode_id'];old=p['impact']['old_video_id']
+            c.execute('UPDATE episodes SET video_id=?, video_url=?, updated_at=CURRENT_TIMESTAMP WHERE id=?',(p['video_id'],p['video_url'],eid))
+            c.execute('UPDATE episode_mentions SET video_id=? WHERE episode_id=? OR video_id=?',(p['video_id'],eid,old))
+            c.execute('UPDATE restaurants SET video_id=?, video_url=? WHERE episode_id=? OR (episode_id IS NULL AND video_id=?)',(p['video_id'],p['video_url'],eid,old))
+            # Keep the published id pointing here: the old episode URL stays valid.
+            c.execute('INSERT OR REPLACE INTO episode_video_aliases(old_video_id,episode_id,created_at) VALUES(?,?,?)',
+                      (old,eid,datetime.now(timezone.utc).isoformat()))
+            return self._record(c,'set_video_id',actor,before,self._read_same(c,before))
+
     def _read_same(self,c,state):
         result = {}
         for table,rows in state.items():
@@ -272,6 +322,9 @@ class Maintenance:
                     if any(q['id'] not in known for q in queue):raise Conflict('New queue activity prevents undo')
                     jobs=self._rows(c,'jobs','current_video_id=? OR video_url=? OR video_url=?',(ep['video_id'],'https://www.youtube.com/watch?v='+ep['video_id'],'https://youtu.be/'+ep['video_id']))
                     if any(j['id'] not in {old['id'] for old in after.get('jobs',[])} for j in jobs):raise Conflict('New processing job prevents undo')
+            if op['kind'] == 'set_video_id':
+                for ep in before.get('episodes',[]):
+                    c.execute('DELETE FROM episode_video_aliases WHERE old_video_id=? AND episode_id=?',(ep['video_id'],ep['id']))
             for table in ['episodes','restaurants','episode_mentions','video_queue','restaurant_edits']:
                 for row in before.get(table,[]):
                     cols=list(row);values=list(row.values());marks=','.join('?' for _ in cols)
