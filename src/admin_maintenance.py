@@ -21,6 +21,11 @@ class Maintenance:
                 id TEXT PRIMARY KEY, kind TEXT NOT NULL, actor TEXT NOT NULL,
                 created_at TEXT NOT NULL, before_json TEXT NOT NULL,
                 after_json TEXT NOT NULL, undone_at TEXT, undone_by TEXT)''')
+            # A repointed episode keeps serving the id it was published under, so a
+            # link already shared with the old id still reaches the episode.
+            c.execute('''CREATE TABLE IF NOT EXISTS episode_video_aliases (
+                old_video_id TEXT PRIMARY KEY, episode_id TEXT NOT NULL,
+                created_at TEXT NOT NULL)''')
             cols={r['name'] for r in c.execute('PRAGMA table_info(episode_mentions)')}
             if 'original_name_hebrew' not in cols:
                 try:c.execute('ALTER TABLE episode_mentions ADD COLUMN original_name_hebrew TEXT')
@@ -270,6 +275,9 @@ class Maintenance:
             c.execute('UPDATE episodes SET video_id=?, video_url=?, updated_at=CURRENT_TIMESTAMP WHERE id=?',(p['video_id'],p['video_url'],eid))
             c.execute('UPDATE episode_mentions SET video_id=? WHERE episode_id=? OR video_id=?',(p['video_id'],eid,old))
             c.execute('UPDATE restaurants SET video_id=?, video_url=? WHERE episode_id=? OR (episode_id IS NULL AND video_id=?)',(p['video_id'],p['video_url'],eid,old))
+            # Keep the published id pointing here: the old episode URL stays valid.
+            c.execute('INSERT OR REPLACE INTO episode_video_aliases(old_video_id,episode_id,created_at) VALUES(?,?,?)',
+                      (old,eid,datetime.now(timezone.utc).isoformat()))
             return self._record(c,'set_video_id',actor,before,self._read_same(c,before))
 
     def _read_same(self,c,state):
@@ -314,6 +322,9 @@ class Maintenance:
                     if any(q['id'] not in known for q in queue):raise Conflict('New queue activity prevents undo')
                     jobs=self._rows(c,'jobs','current_video_id=? OR video_url=? OR video_url=?',(ep['video_id'],'https://www.youtube.com/watch?v='+ep['video_id'],'https://youtu.be/'+ep['video_id']))
                     if any(j['id'] not in {old['id'] for old in after.get('jobs',[])} for j in jobs):raise Conflict('New processing job prevents undo')
+            if op['kind'] == 'set_video_id':
+                for ep in before.get('episodes',[]):
+                    c.execute('DELETE FROM episode_video_aliases WHERE old_video_id=? AND episode_id=?',(ep['video_id'],ep['id']))
             for table in ['episodes','restaurants','episode_mentions','video_queue','restaurant_edits']:
                 for row in before.get(table,[]):
                     cols=list(row);values=list(row.values());marks=','.join('?' for _ in cols)

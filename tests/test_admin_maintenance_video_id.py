@@ -74,3 +74,21 @@ def test_undo_restores_the_generated_id(setup):
         assert c.execute("SELECT video_id FROM episodes WHERE id='ep184'").fetchone()[0] == 'podcast-guid'
         assert c.execute("SELECT video_id FROM episode_mentions WHERE id='m1'").fetchone()[0] == 'podcast-guid'
         assert c.execute("SELECT video_id FROM restaurants WHERE id='r1'").fetchone()[0] == 'podcast-guid'
+
+
+def test_repoint_leaves_the_published_id_working(setup):
+    db, s = setup
+    preview = s.preview_video_id('ep184', 'LzbCdJXHZyM')
+    s.set_video_id('ep184', 'LzbCdJXHZyM', '', preview['revision'], 'admin')
+    with db.get_connection() as c:
+        row = c.execute("SELECT episode_id FROM episode_video_aliases WHERE old_video_id='podcast-guid'").fetchone()
+    assert row['episode_id'] == 'ep184'
+
+
+def test_undo_drops_the_alias(setup):
+    db, s = setup
+    preview = s.preview_video_id('ep184', 'LzbCdJXHZyM')
+    op = s.set_video_id('ep184', 'LzbCdJXHZyM', '', preview['revision'], 'admin')
+    s.undo(op['operation_id'], 'admin')
+    with db.get_connection() as c:
+        assert c.execute("SELECT COUNT(*) FROM episode_video_aliases WHERE old_video_id='podcast-guid'").fetchone()[0] == 0

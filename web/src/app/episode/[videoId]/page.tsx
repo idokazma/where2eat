@@ -246,7 +246,10 @@ export default function EpisodeDetailPage() {
 
   const { episode, mentions } = data;
   const isArticle = isArticleId(episode.video_id);
-  const sourceUrl = isArticle ? episode.video_url : `https://www.youtube.com/watch?v=${videoId}`;
+  // The episode's own id, not the path: a repointed episode still answers on the
+  // id it was published under, and the button must point at the real upload.
+  const watchUrl = `https://www.youtube.com/watch?v=${episode.video_id || videoId}`;
+  const sourceUrl = isArticle ? episode.video_url : watchUrl;
   const date = episode.published_at
     ? new Date(episode.published_at).toLocaleDateString('he-IL', {
         day: 'numeric',
@@ -290,7 +293,7 @@ export default function EpisodeDetailPage() {
         )}
         {/* Play overlay */}
         <a
-          href={`https://www.youtube.com/watch?v=${videoId}`}
+          href={watchUrl}
           target="_blank"
           rel="noopener noreferrer"
           className="absolute inset-0 flex items-center justify-center bg-black/30 hover:bg-black/40 transition-colors"
